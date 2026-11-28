@@ -1,0 +1,259 @@
+# AI Wiki — btp-health-check (source of truth)
+
+This file is the **authoritative explanation of why this package is the way it
+is**. Source code intentionally contains only TSDoc, `TODO(template):` markers
+where relevant, and the logic itself. If you change code, update this file in the
+same change.
+
+## 0. Mandatory protocol for AI agents and maintainers
+
+1. **Read this file before editing any code.** Also read
+   [`docs/AGENTS.md`](../AGENTS.md), [`docs/05-reference/API.md`](../05-reference/API.md)
+   and the root [`README.md`](../../README.md).
+2. **Code contains no explanatory inline comments.** Put explanations here.
+   TSDoc on exported API is the exception.
+3. **Every code change must update this file:** describe _what_ changed and
+   _why_, and add a dated entry to §9.
+4. **Verify before finishing:** see §8. All commands must pass.
+
+## 1. Purpose and scope
+
+`btp-health-check` is an all-in-one diagnostic package for SAP BTP, CAP and
+Cloud Foundry developers. It turns six recurring debugging jobs into one npm
+package with a CLI, a typed library and a development-only CAP plugin:
+
+| Tool                   | Family       | Responsibility                              |
+| ---------------------- | ------------ | ------------------------------------------- |
+| `odata-contract-diff`  | static       | EDMX V2/V4 contract changes                 |
+| `btp-health-check`     | platform     | Destination auth/connectivity chain         |
+| `cf-node-memory-guard` | runtime/CF   | exit-137 and container memory               |
+| `cf-env-drift`         | platform/CF  | environment, bindings, routes, destinations |
+| `cds-i18n-check`       | static       | translation bundle consistency              |
+| `cds-dev-users`        | CAP dev loop | mocked user switching                       |
+
+Out of scope: writing BTP/CF configuration, storing or verifying credentials,
+replacing the Cloud SDK, mutating destinations, and replacing runtime libraries.
+All tools are read-only and redact secrets by default.
+
+## 2. Repository map
+
+| Path                | Responsibility                                                                  |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `cds-plugin.js`     | CAP auto-discovery entrypoint; loads `dist/cds-plugin.js`                       |
+| `src/cds-plugin.ts` | CAP `bootstrap`/`served` wiring for dev users, health endpoint and memory guard |
+| `src/index.ts`      | Plugin-facing exports (installers, user helpers, health scan)                   |
+| `src/main.ts`       | Public API barrel for all six tools                                             |
+| `src/cli.ts`        | Commander CLI and per-tool bin aliases                                          |
+| `src/config.ts`     | `PluginConfig`, defaults, validation, environment overrides                     |
+| `src/meta.ts`       | Package name, config key, log namespace, default endpoint                       |
+| `src/types.ts`      | Shared CDS aliases and report/logger types                                      |
+| `src/utils.ts`      | Records, redaction, byte/percent formatting, path globs                         |
+| `src/odata/`        | EDMX parser, contract rules, renderers                                          |
+| `src/destination/`  | Binding sources, JWT decoding, knowledge base, check chain                      |
+| `src/memory/`       | cgroup detection, sampler, CF analysis, renderer                                |
+| `src/drift/`        | CF snapshots, `cf curl` collector, comparator, renderers                        |
+| `src/i18n/`         | Properties/CSV parsing, source scanning, checker, renderer                      |
+| `src/dev-users/`    | Mocked user model and Express middleware                                        |
+| `src/health/`       | Project scan and `/-/btp-health-check` endpoint                                 |
+| `test/unit/`        | Pure module tests and mocked CAP runtime                                        |
+| `test/integration/` | Real in-process CAP server tests                                                |
+| `test/app/`         | Minimal CAP app with auth users, seed data and i18n bundles                     |
+| `scripts/`          | Packaging, verification and template initialization                             |
+
+### Where do I change X
+
+| Change                | Start here                                       |
+| --------------------- | ------------------------------------------------ |
+| Contract diff rule    | `src/odata/diff.ts`                              |
+| Destinations check    | `src/destination/diagnose.ts`                    |
+| Error explanation     | `src/destination/knowledge.ts`                   |
+| Memory recommendation | `src/memory/analyze.ts` / `src/memory/cgroup.ts` |
+| CF snapshot fields    | `src/drift/cf.ts` / `src/drift/types.ts`         |
+| i18n extraction       | `src/i18n/check.ts` / `src/i18n/properties.ts`   |
+| Dev user switching    | `src/dev-users/middleware.ts`                    |
+| Health endpoint       | `src/health/endpoint.ts`                         |
+| CLI options           | `src/cli.ts`                                     |
+| Plugin configuration  | `src/config.ts`                                  |
+| Public exports        | `src/main.ts` / `src/index.ts`                   |
+
+## 3. Runtime architecture
+
+### Three entrypoints, one code base
+
+1. **CAP plugin** — CAP resolves `btp-health-check/cds-plugin` from the `exports`
+   map, which loads the root `cds-plugin.js`, which requires
+   `dist/cds-plugin.js`. That file imports `@sap/cds` and registers
+   `bootstrap` and `served` listeners.
+2. **CLI** — `dist/cli.js` is exposed under six bin names. Alias detection reads
+   the invoked basename and injects the matching subcommand. The CLI never
+   imports `@sap/cds`, so it works in any directory with Node ≥ 20.
+3. **Library** — `dist/main.js` re-exports pure tools and types. Programmatic
+   consumers can use the tools without CAP.
+
+### CAP lifecycle
+
+| Hook             | Action                                                                       |
+| ---------------- | ---------------------------------------------------------------------------- |
+| `bootstrap(app)` | Install dev-user middleware and health endpoint before services are mounted. |
+| `served`         | Start the optional memory guard once.                                        |
+
+The dev-user middleware is registered on the Express app before CAP's auth
+middleware. It reads the `cds-dev-user` cookie and overwrites (or deletes) the
+`Authorization` header, which makes user switching work even when the browser
+caches HTTP Basic credentials. The special value `__anonymous__` forces
+anonymous requests after logout.
+
+**Fail-closed rule:** user switching activates only when `NODE_ENV` is not
+production, `cds.env.production` is false, and the auth kind is `mocked`,
+`mocked-auth`, `basic` or `basic-auth` (or unset in a development profile). The
+health endpoint is disabled in production unless `exposeHealthInProduction` is
+explicitly true.
+
+### Tool boundaries
+
+- **OData** — `fast-xml-parser` removes namespace prefixes and preserves
+  attributes. Entity types, sets, operations and annotations are normalized to
+  maps. Diff rules are deterministic and return `breaking`, `risky` or
+  `compatible` findings.
+- **Destinations** — bindings come from VCAP_SERVICES, service keys, CAP private
+  config or the environment. The check chain is read-only: destination service
+  token, Find Destination, property checks, optional JWT inspection, authTokens
+  error surfacing, connectivity check and opt-in probe. Network access is
+  injectable for tests; `--offline` plus `--destination-json` avoids all network
+  calls.
+- **Memory** — limits come from `MEMORY_LIMIT`, `MEMORY_AVAILABLE`,
+  `VCAP_APPLICATION`, cgroup v2 (`memory.max`/`memory.current`) or cgroup v1.
+  The runtime sampler warns at configurable ratios and can write a V8 heap
+  snapshot (opt-in because snapshotting is itself memory-heavy). CF explanation
+  parses `cf app`/`cf events` text and saved files.
+- **Drift** — snapshots are a documented JSON shape. Live collection uses
+  `cf curl` through the installed CF CLI and never stores secret values (secret
+  env values are hashed). Comparison covers env, bindings, routes, processes,
+  buildpacks/stack and destinations. Expected differences are declared as path
+  globs.
+- **i18n** — references are extracted from `.cds`, `.xml` and `manifest.json`
+  with `{i18n>key}` and bare `i18n>key` patterns. Bundles are `.properties`
+  (including continuations and escapes) and `.csv` text bundles under `i18n/` or
+  `_i18n/`. Missing, unused, duplicate, extra and empty keys are reported with
+  file/line.
+- **Health endpoint** — combines i18n, model summary, runtime memory and a
+  redacted binding summary. It never fetches destination content or tokens.
+
+### Configuration precedence
+
+Highest first:
+
+1. `BTP_HEALTH_CHECK_*` environment variables
+2. `cds.requires.btpHealthCheck`
+3. `cds.btpHealthCheck`
+4. `DEFAULTS` (frozen)
+
+Sections are validated field by field. Wrong types and non-object sections are
+ignored. `memoryGuard` accepts a boolean or an object with `intervalMs`,
+`warnAt`, `heapSnapshot` and `heapSnapshotPath`.
+
+### Redaction
+
+`isSecretName` matches password/secret/token/credential/certificate/keystore/API
+key/JWT-like names. `redactDeep` recursively replaces secret values with
+`‹redacted:sha256-prefix›`, which keeps reports comparable without exposing
+values. Drift snapshots apply the same rule, and destination `authTokens` values
+are hidden unless `--show-secrets` is used.
+
+## 4. CLI contract
+
+| Command       | Aliases                | Exit code                                             |
+| ------------- | ---------------------- | ----------------------------------------------------- |
+| `odata`       | `odata-contract-diff`  | 1 when findings meet `--fail-on` (default `breaking`) |
+| `destination` | `btp-health-check`     | 1 on overall `fail` unless `--no-fail`                |
+| `memory`      | `cf-node-memory-guard` | 1 for `status`/`explain` failures                     |
+| `drift`       | `cf-env-drift`         | 1 on unexpected drift unless `--no-fail`              |
+| `snapshot`    | —                      | 1 on CF CLI/API failure                               |
+| `i18n`        | `cds-i18n-check`       | 1 when selected issue types are found                 |
+| `users`       | `cds-dev-users`        | 0                                                     |
+| `scan`        | —                      | 1 when the project or contract diff fails             |
+
+Output formats are tool-specific: OData supports `text/json/markdown/sarif`;
+destinations support `text/json/markdown`; drift supports
+`text/json/markdown/html`; i18n supports `text/json/markdown`. `--output`
+writes to a file.
+
+## 5. Build and packaging contract
+
+- TypeScript compiles `src/` to `dist/` with declarations and declaration maps.
+- `main`/`types` point at `dist/main.js`/`dist/main.d.ts`.
+- `exports` exposes `.`, `./plugin`, `./cds-plugin`, `./cds-plugin.js`, `./cli`
+  and `./package.json`. CAP auto-discovery needs `./cds-plugin`.
+- `bin` exposes `btp-health-check`, `odata-contract-diff`, `cds-i18n-check`,
+  `cf-node-memory-guard`, `cf-env-drift` and `cds-dev-users`; all point at
+  `dist/cli.js`.
+- `@sap/cds` is an optional peer dependency; it must never become a runtime
+  dependency.
+- `files` ships `cds-plugin.js`, `dist/` and `CHANGELOG.md`; README and LICENSE
+  are added by npm.
+- `scripts/verify-package.mjs` checks the CLI, API exports, bin names and CAP
+  subpath. `scripts/check-publishable.mjs` blocks template metadata and
+  `YOUR_ORG` placeholders. `scripts/check-pack-size.mjs` enforces a 300 KB
+  tarball budget (currently ~60 KB).
+
+## 6. Testing strategy
+
+| Level       | Location                | Purpose                                                           |
+| ----------- | ----------------------- | ----------------------------------------------------------------- |
+| Unit        | `test/unit/`            | Pure parsers, diff rules, checks, redaction, middleware           |
+| Integration | `test/integration/`     | Real CAP server, auto-loaded plugin, user cookie, health endpoint |
+| Coverage    | `npm run test:coverage` | Unit thresholds: 80% statements/lines/functions, 65% branches     |
+
+The thresholds are lower than the original template baseline because this
+package intentionally contains many defensive branches (missing bindings,
+malformed JWTs, optional CF fields, offline modes) that are exercised by
+integration or live tooling rather than unit tests. Core pure modules are above
+85% statement coverage. `src/cli.ts` and `src/cds-plugin.ts` are thin adapters
+and excluded from unit coverage; their behaviour is covered by the CLI smoke
+tests and the integration suite.
+
+`test/setup.ts` injects the package through `CDS_PLUGINS`; the integration app
+configures `auth.kind=mocked`, two users, seed data and bilingual i18n bundles.
+The integration suite proves plugin discovery, cookie-to-identity mapping,
+logout, and the JSON health report.
+
+## 7. Template lineage
+
+This package was derived from `cap-js-plugin-template` on 2026-11-28 with
+`npm run template:init -- --name btp-health-check --publish`. The template's
+research/plan/decision records remain under `docs/02-research/`,
+`docs/03-plans/` and `docs/04-decisions/` as provenance. The initializer and
+its scripts are kept so the package can still be renamed if needed.
+
+## 8. Verification
+
+```bash
+npm run format:check
+npm run lint
+npm run build
+npm run test:unit
+npm run test:integration
+npm run test:coverage
+npm run check:package
+```
+
+`npm run check:package` runs build, package verification, pack-size, publint and
+Are the Types Wrong.
+
+## 9. Change ledger
+
+### 2026-11-28 — all-in-one diagnostic suite
+
+- Initialized the package from `cap-js-plugin-template`.
+- Replaced the demo service hook with CAP `bootstrap`/`served` installers for
+  dev users, the health endpoint and the optional memory guard.
+- Added six tools: OData contract diff, destination diagnosis, CF memory guard,
+  CF drift, i18n check and mocked user switching.
+- Added bin aliases, a Commander CLI, a typed public API and an optional
+  `@sap/cds` peer.
+- Added redaction, offline modes, read-only probes and secret-safe destination
+  snapshots.
+- Added unit coverage for parser, diff, destination, memory, drift, i18n,
+  config, middleware and health, plus a CAP integration suite.
+- Added bilingual i18n fixtures and mocked users to the test app.
+- Updated README, API reference, research/plan notes and packaging verification.

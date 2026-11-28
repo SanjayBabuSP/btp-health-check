@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-test/
+coverage/
+*.log
+npm-debug.log*
+.DS_Store
+*.tgz
+.env
+.env.*
+!.env.example

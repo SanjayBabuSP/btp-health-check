@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  should-run:
+    runs-on: ubuntu-latest
+    if: >-
+      ${{ github.event_name != 'push' ||
+      (!contains(github.event.head_commit.message, 'release-please--branches--main') &&
+      !startsWith(github.event.head_commit.message, 'chore(main): release')) }}
+    steps:
+      - run: echo "CI should run"
+
+  quality:
+    name: Quality and packaging
+    needs: should-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Check formatting
+        run: npm run format:check
+      - name: Lint
+        run: npm run lint
+      - name: Unit coverage
+        run: npm run test:coverage
+      - name: Build and verify package
+        run: npm run check:package
+      - name: Audit production dependencies
+        run: npm audit --omit=dev
+
+  test:
+    name: Test Node ${{ matrix.node-version }} on ${{ matrix.os }}
+    needs: should-run
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node-version: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - name: Build and test
+        run: npm test
+        env:
+          CI: true

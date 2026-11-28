@@ -1,0 +1,114 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  preflight:
+    name: Check publishability
+    runs-on: ubuntu-latest
+    outputs:
+      publishable: ${{ steps.check.outputs.publishable }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: check
+        run: |
+          if node -e "process.exit(require('./package.json').private === true ? 1 : 0)"; then
+            echo "publishable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publishable=false" >> "$GITHUB_OUTPUT"
+            echo "package.json is private; release jobs are skipped."
+          fi
+
+  release-please:
+    name: Release pull request
+    needs: preflight
+    if: needs.preflight.outputs.publishable == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  canary:
+    name: Publish canary
+    needs: release-please
+    if: needs.release-please.outputs.release_created != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - name: Update npm for OIDC trusted publishing
+        run: npm install -g npm@latest
+      - run: npm ci
+      - run: node scripts/check-publishable.mjs
+      - run: npm run build
+      - run: npm run verify
+      - name: Generate canary version
+        id: canary_version
+        run: |
+          COMMIT_SHORT=$(git rev-parse --short HEAD)
+          TIMESTAMP=$(date +%Y%m%d%H%M%S)
+          CURRENT_VERSION=$(node -p "require('./package.json').version")
+          CANARY_VERSION="${CURRENT_VERSION}-canary.${TIMESTAMP}.${COMMIT_SHORT}"
+          echo "version=${CANARY_VERSION}" >> "$GITHUB_OUTPUT"
+          node -e "const fs=require('node:fs');const p=require('./package.json');p.version='${CANARY_VERSION}';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+      - name: Publish canary to npm
+        run: npm publish --tag canary --access public --provenance
+
+  publish:
+    name: Publish release
+    needs: [release-please, canary]
+    if: >-
+      always() &&
+      needs.release-please.outputs.release_created == 'true' &&
+      (needs.canary.result == 'success' || needs.canary.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - name: Update npm for OIDC trusted publishing
+        run: npm install -g npm@latest
+      - run: npm ci
+      - run: node scripts/check-publishable.mjs
+      - run: npm run build
+      - run: npm run verify
+      - name: Publish to npm
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if echo "$VERSION" | grep -qE "beta|alpha|rc"; then
+            echo "Publishing ${VERSION} with --tag beta"
+            npm publish --tag beta --access public --provenance
+          else
+            echo "Publishing ${VERSION} as latest"
+            npm publish --access public --provenance
+          fi

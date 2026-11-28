@@ -1,0 +1,139 @@
+{
+  "name": "btp-health-check",
+  "version": "0.1.0",
+  "description": "All-in-one diagnostics for SAP BTP, CAP and Cloud Foundry: OData contract diff, destination checks, memory guard, environment drift, i18n checks and dev user switching",
+  "type": "commonjs",
+  "main": "dist/main.js",
+  "types": "dist/main.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/main.d.ts",
+      "default": "./dist/main.js"
+    },
+    "./plugin": {
+      "types": "./dist/main.d.ts",
+      "default": "./dist/main.js"
+    },
+    "./cds-plugin": {
+      "types": "./dist/cds-plugin.d.ts",
+      "default": "./cds-plugin.js"
+    },
+    "./cds-plugin.js": {
+      "types": "./dist/cds-plugin.d.ts",
+      "default": "./cds-plugin.js"
+    },
+    "./cli": {
+      "types": "./dist/cli.d.ts",
+      "default": "./dist/cli.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "btp-health-check": "dist/cli.js",
+    "odata-contract-diff": "dist/cli.js",
+    "cds-i18n-check": "dist/cli.js",
+    "cf-node-memory-guard": "dist/cli.js",
+    "cf-env-drift": "dist/cli.js",
+    "cds-dev-users": "dist/cli.js"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "cds-plugin.js",
+    "dist/",
+    "!dist/**/*.map",
+    "!dist/**/*.d.ts.map",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "clean": "node -e \"const fs=require('node:fs');for(const dir of ['dist','coverage'])fs.rmSync(dir,{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc",
+    "build:watch": "tsc --watch",
+    "test": "jest --forceExit",
+    "pretest": "npm run build",
+    "test:unit": "jest --forceExit --testPathPattern='test/unit'",
+    "test:integration": "npm run build && jest --forceExit --testPathPattern='test/integration'",
+    "test:coverage": "jest --forceExit --testPathPattern='test/unit' --coverage",
+    "test:watch": "jest --watch --testPathPattern='test/unit'",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "verify": "node scripts/verify-package.mjs",
+    "check:size": "node scripts/check-pack-size.mjs",
+    "check:publint": "publint --strict",
+    "check:types": "attw --pack . --profile node16",
+    "check:package": "npm run build && npm run verify && npm run check:size && npm run check:publint && npm run check:types",
+    "template:init": "node scripts/init-template.mjs",
+    "template:check": "node scripts/check-publishable.mjs",
+    "prepublishOnly": "node scripts/check-publishable.mjs && npm run build && npm run verify"
+  },
+  "keywords": [
+    "sap",
+    "btp",
+    "cap",
+    "cds",
+    "cds-plugin",
+    "cloud-foundry",
+    "cloud-connector",
+    "destination",
+    "odata",
+    "contract-diff",
+    "diagnostics",
+    "i18n",
+    "memory",
+    "drift",
+    "troubleshooting"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "@sap/cds": ">=9"
+  },
+  "peerDependenciesMeta": {
+    "@sap/cds": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@cap-js/cds-test": "^1.0.2",
+    "@cap-js/cds-types": "^0.20.0",
+    "@cap-js/sqlite": "^2.4.3",
+    "@eslint/js": "^9.39.5",
+    "@sap/cds": "^9",
+    "@sap/cds-dk": "^9",
+    "@types/express": "^5.0.6",
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.20.7",
+    "chai": "^6.3.0",
+    "chai-as-promised": "^8.0.2",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^9.1.2",
+    "jest": "^29.7.0",
+    "prettier": "^3.10.1",
+    "publint": "^0.3.25",
+    "ts-jest": "^29.4.15",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0"
+  },
+  "allowScripts": {
+    "better-sqlite3": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SanjayBabuSP/btp-health-check.git"
+  },
+  "bugs": {
+    "url": "https://github.com/SanjayBabuSP/btp-health-check/issues"
+  },
+  "homepage": "https://github.com/SanjayBabuSP/btp-health-check#readme",
+  "author": "SanjayBabuSP",
+  "license": "MIT",
+  "dependencies": {
+    "commander": "^14.0.3",
+    "fast-xml-parser": "^5.12.1"
+  }
+}
