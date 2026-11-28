@@ -94,28 +94,19 @@ export function parseLimitValue(value: string | undefined): number | undefined {
   return Number.isFinite(bytes) && bytes > 0 && bytes < UNLIMITED ? bytes : undefined;
 }
 
-/** Reads `--max-old-space-size` from a Node execArgv array. */
-export function maxOldSpaceSizeMb(execArgv: string[] = process.execArgv): number | undefined {
-  for (let index = 0; index < execArgv.length; index += 1) {
-    const arg = execArgv[index];
-
-    if (!arg) {
-      continue;
-    }
-
-    const inline = arg.match(/^--max-old-space-size=(\d+)$/);
-
-    if (inline) {
-      return Number(inline[1]);
-    }
-
-    if (arg === '--max-old-space-size') {
-      const next = Number(execArgv[index + 1]);
-      return Number.isFinite(next) ? next : undefined;
-    }
+/** Reads `--max-old-space-size` from a command line or `NODE_OPTIONS`. */
+export function parseMaxOldSpaceSize(text: string | undefined): number | undefined {
+  if (!text) {
+    return undefined;
   }
 
-  return undefined;
+  const match = text.match(/--max-old-space-size(?:=|\s+)(\d+)\b/);
+  return match?.[1] ? Number(match[1]) : undefined;
+}
+
+/** Reads `--max-old-space-size` from a Node execArgv array. */
+export function maxOldSpaceSizeMb(execArgv: string[] = process.execArgv): number | undefined {
+  return parseMaxOldSpaceSize(execArgv.join(' '));
 }
 
 /** Recommends a V8 old-space size and container size for a memory limit. */
@@ -132,6 +123,38 @@ export function recommendMemory(limitBytes?: number): {
     recommendedMaxOldSpaceMb: maxOldSpaceMb,
     recommendedContainerMemoryMb: containerMb,
     command: `node --max-old-space-size=${maxOldSpaceMb}`,
+  };
+}
+
+/**
+ * Recommends container and old-space sizes from an observed peak RSS. The
+ * container keeps about 30% headroom above peak; V8 old space gets 75% of the
+ * container so Buffers, code space, stacks and native memory fit.
+ */
+export function recommendMemoryFromPeak(
+  peakRssBytes: number | undefined,
+  currentLimitBytes?: number
+): {
+  recommendedMaxOldSpaceMb: number;
+  recommendedContainerMemoryMb: number;
+  command: string;
+  currentLimitBytes?: number;
+} {
+  if (peakRssBytes === undefined || !Number.isFinite(peakRssBytes) || peakRssBytes <= 0) {
+    return { ...recommendMemory(currentLimitBytes), currentLimitBytes };
+  }
+
+  const peakMb = Math.ceil(peakRssBytes / 1024 ** 2);
+  const growthMb = Math.ceil((peakMb * 1.3) / 64) * 64;
+  const currentMb = currentLimitBytes ? Math.ceil(currentLimitBytes / 1024 ** 2) : undefined;
+  const containerMb = Math.max(growthMb, currentMb ?? 0, 64);
+  const maxOldSpaceMb = Math.max(64, Math.floor(containerMb * 0.75));
+
+  return {
+    recommendedMaxOldSpaceMb: maxOldSpaceMb,
+    recommendedContainerMemoryMb: containerMb,
+    command: `node --max-old-space-size=${maxOldSpaceMb}`,
+    currentLimitBytes,
   };
 }
 

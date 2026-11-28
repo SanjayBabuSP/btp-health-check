@@ -70,6 +70,19 @@ for (const name of [
   'collectCfSnapshot',
   'explainCfCrash',
   'recommendMemory',
+  'recommendMemoryFromPeak',
+  'parseMaxOldSpaceSize',
+  'createCfClient',
+  'runPreflight',
+  'collectAppEvidence',
+  'collectSpaceEvidence',
+  'assessApp',
+  'assessSpace',
+  'renderCfAssessment',
+  'recordAppBundle',
+  'openFixtureBundle',
+  'nodeEolInfo',
+  'loadAppBindings',
 ]) {
   if (!(name in api)) {
     problems.push(`dist/main.js does not export ${name}`);

@@ -31,6 +31,9 @@ package with a CLI, a typed library and a development-only CAP plugin:
 | `cds-i18n-check`       | static       | translation bundle consistency              |
 | `cds-dev-users`        | CAP dev loop | mocked user switching                       |
 
+The Cloud Foundry assessment layer adds the `app`, `space` and `cf record`
+commands. They reuse the destination check shape and the same read-only rules.
+
 Out of scope: writing BTP/CF configuration, storing or verifying credentials,
 replacing the Cloud SDK, mutating destinations, and replacing runtime libraries.
 All tools are read-only and redact secrets by default.
@@ -50,8 +53,9 @@ All tools are read-only and redact secrets by default.
 | `src/utils.ts`      | Records, redaction, byte/percent formatting, path globs                         |
 | `src/odata/`        | EDMX parser, contract rules, renderers                                          |
 | `src/destination/`  | Binding sources, JWT decoding, knowledge base, check chain                      |
-| `src/memory/`       | cgroup detection, sampler, CF analysis, renderer                                |
-| `src/drift/`        | CF snapshots, `cf curl` collector, comparator, renderers                        |
+| `src/memory/`       | cgroup detection, sampler, crash classification, CF analysis, renderer          |
+| `src/drift/`        | CF snapshots, v3 collector, comparator, renderers                               |
+| `src/cf/`           | Read-only v3 client, allow-list, preflight, evidence, assessment, record/replay |
 | `src/i18n/`         | Properties/CSV parsing, source scanning, checker, renderer                      |
 | `src/dev-users/`    | Mocked user model and Express middleware                                        |
 | `src/health/`       | Project scan and `/-/btp-health-check` endpoint                                 |
@@ -68,6 +72,12 @@ All tools are read-only and redact secrets by default.
 | Destinations check    | `src/destination/diagnose.ts`                    |
 | Error explanation     | `src/destination/knowledge.ts`                   |
 | Memory recommendation | `src/memory/analyze.ts` / `src/memory/cgroup.ts` |
+| Crash classification  | `src/memory/crash.ts`                            |
+| CF allow-list         | `src/cf/allowlist.ts`                            |
+| CF client/transport   | `src/cf/client.ts`                               |
+| CF app checks         | `src/cf/assess.ts`                               |
+| CF evidence/endpoints | `src/cf/evidence.ts`                             |
+| CF report formats     | `src/cf/render.ts`                               |
 | CF snapshot fields    | `src/drift/cf.ts` / `src/drift/types.ts`         |
 | i18n extraction       | `src/i18n/check.ts` / `src/i18n/properties.ts`   |
 | Dev user switching    | `src/dev-users/middleware.ts`                    |
@@ -125,12 +135,22 @@ explicitly true.
   `VCAP_APPLICATION`, cgroup v2 (`memory.max`/`memory.current`) or cgroup v1.
   The runtime sampler warns at configurable ratios and can write a V8 heap
   snapshot (opt-in because snapshotting is itself memory-heavy). CF explanation
-  parses `cf app`/`cf events` text and saved files.
-- **Drift** — snapshots are a documented JSON shape. Live collection uses
-  `cf curl` through the installed CF CLI and never stores secret values (secret
-  env values are hashed). Comparison covers env, bindings, routes, processes,
-  buildpacks/stack and destinations. Expected differences are declared as path
-  globs.
+  now uses structured v3 evidence: audit event `exit_status` (137 = container
+  OOM, 134 = V8 heap OOM), the remote process `command` and `NODE_OPTIONS`
+  (never the CLI's own `execArgv`), `usage.mem` stats and anchored
+  `cf logs --recent` lines. `cf app` text remains only as an offline fallback.
+- **Drift** — snapshots are a documented JSON shape. Live collection uses the
+  v3 client and never stores secret values (secret env values are hashed).
+  Comparison covers env, bindings (with tags and plans), routes, processes,
+  health checks, app state, SSH, `NODE_ENV`/`NODE_OPTIONS`, env-group names,
+  Node major, buildpacks/stack and destinations. Expected differences are
+  declared as path globs. `collectCfSnapshot` is async because pagination.
+- **CF assessment** — `src/cf/` is a read-only layer built on verified v3 JSON.
+  Every path matches the GET-only allow-list before `cf curl` runs. The client
+  detects `errors[]` bodies, follows `pagination.next` up to a safety cap and
+  maps auth/not-found/role failures to a next action. `collectAppEvidence` and
+  `collectSpaceEvidence` are separate from `assessApp`/`assessSpace`, so the
+  checks are pure, testable and replayable from a recorded bundle.
 - **i18n** — references are extracted from `.cds`, `.xml` and `manifest.json`
   with `{i18n>key}` and bare `i18n>key` patterns. Bundles are `.properties`
   (including continuations and escapes) and `.csv` text bundles under `i18n/` or
@@ -162,21 +182,31 @@ are hidden unless `--show-secrets` is used.
 
 ## 4. CLI contract
 
-| Command       | Aliases                | Exit code                                             |
-| ------------- | ---------------------- | ----------------------------------------------------- |
-| `odata`       | `odata-contract-diff`  | 1 when findings meet `--fail-on` (default `breaking`) |
-| `destination` | `btp-health-check`     | 1 on overall `fail` unless `--no-fail`                |
-| `memory`      | `cf-node-memory-guard` | 1 for `status`/`explain` failures                     |
-| `drift`       | `cf-env-drift`         | 1 on unexpected drift unless `--no-fail`              |
-| `snapshot`    | —                      | 1 on CF CLI/API failure                               |
-| `i18n`        | `cds-i18n-check`       | 1 when selected issue types are found                 |
-| `users`       | `cds-dev-users`        | 0                                                     |
-| `scan`        | —                      | 1 when the project or contract diff fails             |
+| Command       | Aliases                | Exit code                                                |
+| ------------- | ---------------------- | -------------------------------------------------------- |
+| `odata`       | `odata-contract-diff`  | 1 when findings meet `--fail-on` (default `breaking`)    |
+| `destination` | `btp-health-check`     | 1 on overall `fail` unless `--no-fail`                   |
+| `memory`      | `cf-node-memory-guard` | 1 for `status`/`explain` failures                        |
+| `drift`       | `cf-env-drift`         | 1 on unexpected drift unless `--no-fail`                 |
+| `snapshot`    | —                      | 1 on CF CLI/API failure                                  |
+| `i18n`        | `cds-i18n-check`       | 1 when selected issue types are found                    |
+| `users`       | `cds-dev-users`        | 0                                                        |
+| `scan`        | —                      | 1 when the project, contract diff or CF assessment fails |
+| `app`         | —                      | 1 on `--fail-on fail` (default) or `warn`                |
+| `space`       | —                      | 1 on `--fail-on fail` (default) or `warn`                |
+| `cf record`   | —                      | 1 when recording fails                                   |
 
 Output formats are tool-specific: OData supports `text/json/markdown/sarif`;
 destinations support `text/json/markdown`; drift supports
-`text/json/markdown/html`; i18n supports `text/json/markdown`. `--output`
-writes to a file.
+`text/json/markdown/html`; i18n supports `text/json/markdown`; `app` and `space`
+support `text/json/markdown/sarif`. `--output` writes to a file.
+
+`app` flags: `--format`, `--fail-on fail|warn`, `--env dev|qa|prod`,
+`--project .`, `--probe`, `--from <bundle>`, `--space <name>`. `space` adds
+`--deep`. `cf record <app> --out <dir>` writes redacted JSON plus `index.json`;
+`app --from <dir>` replays it without the CF CLI. `destination --app <name>`
+loads destination/connectivity/XSUAA credentials from the deployed app through
+`/v3/service_credential_bindings/{guid}/details` (SpaceDeveloper).
 
 ## 5. Build and packaging contract
 
@@ -191,8 +221,10 @@ writes to a file.
   dependency.
 - `files` ships `cds-plugin.js`, `dist/` and `CHANGELOG.md`; README and LICENSE
   are added by npm.
+- `src/cf/node-eol.json` is imported by `src/cf/node-eol.ts`; TypeScript copies
+  imported JSON to `dist/`. It carries the source URL and checked date.
 - `scripts/verify-package.mjs` checks the CLI, API exports, bin names and CAP
-  subpath. `scripts/check-publishable.mjs` blocks template metadata and
+  subpath, plus the new CF assessment exports. `scripts/check-publishable.mjs` blocks template metadata and
   `YOUR_ORG` placeholders. `scripts/check-pack-size.mjs` enforces a 300 KB
   tarball budget (currently ~60 KB).
 
@@ -203,6 +235,14 @@ writes to a file.
 | Unit        | `test/unit/`            | Pure parsers, diff rules, checks, redaction, middleware           |
 | Integration | `test/integration/`     | Real CAP server, auto-loaded plugin, user cookie, health endpoint |
 | Coverage    | `npm run test:coverage` | Unit thresholds: 80% statements/lines/functions, 65% branches     |
+
+New regression tests are named after the review finding in the test title:
+`F3: GUIDs containing 137 and words like room do not trigger OOM`,
+`F4: uses the remote process command, not the CLI execArgv`,
+`F5: exit 134 is a V8 heap OOM and exit 137 is a container OOM`,
+`F8: suggest uses the observed peak instead of a fixed multiplier`.
+`test/unit/cf-record.test.ts` asserts that every recorded path is allow-listed
+and that the bundle contains no JWT, PEM, client secret or URL credentials.
 
 The thresholds are lower than the original template baseline because this
 package intentionally contains many defensive branches (missing bindings,
@@ -241,6 +281,37 @@ npm run check:package
 Are the Types Wrong.
 
 ## 9. Change ledger
+
+### 2026-11-28 — Phase 1: correctness fixes (F1–F10)
+
+- Fixed F1 (bindings use `/v3/service_credential_bindings?app_guids=`), F2
+  (error bodies and pagination), F7 (`fields[service_plan]=name`), F9 (snapshot
+  runtime fields), F10 (Node >= 22).
+- Rebuilt memory explanation around structured crash evidence: exit 137 is a
+  container OOM, exit 134 / the V8 fatal line is a heap OOM. Removed the CLI's
+  `process.execArgv` from the explain path (F4), anchored the only remaining
+  text parser and documented the peak-RSS recommendation (F8).
+- `memory suggest` now uses the peak from `/v3/processes/{guid}/stats` and a
+  documented 30% container headroom / 75% old-space rule.
+- Fixed README `npx <alias>` claims (F6): use `npx -p btp-health-check <alias>`
+  or `npx btp-health-check <subcommand>` until alias packages exist.
+- Verified v3 endpoints against the 3.180.0 API docs and the Broadcom
+  reference; deployment v3 has `CANCELED`/`SUPERSEDED`, not `FAILED`.
+
+### 2026-11-28 — Phase 2: CF assessment layer
+
+- Added `src/cf/`: GET-only allow-list, pagination/error-aware v3 client,
+  preflight (CLI v8 and target/token expiry), app/space evidence collection,
+  pure assessments, text/JSON/Markdown/SARIF renderers, redacted `cf record`
+  bundles, fixture replay and `destination --app` credentials.
+- Added `app`, `space`, `cf record` and `--from`; `scan --app/--space`
+  aggregates local and CF checks with one exit code.
+- Added app/space checks and docs anchors in
+  `docs/05-reference/CF_ASSESSMENT.md`; recorded the decision in
+  `docs/04-decisions/2026-11-28-cf-readonly-allowlist.md`.
+- Added SpaceAuditor degradation: unreadable env, binding details and stats
+  become `info` checks instead of false failures; `destination --app` explains
+  the SpaceDeveloper requirement.
 
 ### 2026-11-28 — all-in-one diagnostic suite
 

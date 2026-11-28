@@ -1,6 +1,7 @@
 import type {
   CfBinding,
   CfDestination,
+  CfHealthCheckSnapshot,
   CfSnapshot,
   DriftFinding,
   DriftReport,
@@ -49,6 +50,27 @@ export function compareSnapshots(
   compareRoutes(left.routes, right.routes, add);
   compareProcesses(left, right, add);
   compareDestinations(left.destinations ?? [], right.destinations ?? [], add);
+  compareHealthChecks(left, right, add);
+  compareEnvGroups(left, right, add);
+
+  for (const field of ['appState', 'sshEnabled', 'nodeEnv', 'nodeOptions'] as const) {
+    if (left[field] !== right[field]) {
+      add(field, 'changed', String(left[field] ?? ''), String(right[field] ?? ''));
+    }
+  }
+
+  if (left.nodeVersion?.major !== right.nodeVersion?.major) {
+    add(
+      'nodeVersion.major',
+      'changed',
+      String(left.nodeVersion?.major ?? ''),
+      String(right.nodeVersion?.major ?? '')
+    );
+  }
+
+  if (left.nodeVersion?.raw !== right.nodeVersion?.raw) {
+    add('nodeVersion.raw', 'changed', left.nodeVersion?.raw, right.nodeVersion?.raw);
+  }
 
   if (join(left.buildpacks) !== join(right.buildpacks)) {
     add('buildpacks', 'changed', join(left.buildpacks), join(right.buildpacks));
@@ -140,6 +162,10 @@ function compareBindings(
           add(`${path}.${field}`, 'changed', oldBinding[field], newBinding[field]);
         }
       }
+
+      if (join(oldBinding.tags) !== join(newBinding.tags)) {
+        add(`${path}.tags`, 'changed', join(oldBinding.tags), join(newBinding.tags));
+      }
     }
   }
 }
@@ -218,6 +244,67 @@ function compareDestinations(left: CfDestination[], right: CfDestination[], add:
       compareRecords(oldDestination.properties, newDestination.properties, path, add);
     }
   }
+}
+
+function compareHealthChecks(left: CfSnapshot, right: CfSnapshot, add: AddFinding): void {
+  const leftChecks = new Map(Object.entries(left.healthChecks ?? {}));
+  const rightChecks = new Map(Object.entries(right.healthChecks ?? {}));
+
+  for (const type of union([...leftChecks.keys()], [...rightChecks.keys()])) {
+    const leftCheck = leftChecks.get(type);
+    const rightCheck = rightChecks.get(type);
+    const path = `healthChecks.${type}`;
+
+    if (!leftCheck) {
+      add(path, 'added', undefined, describeHealthCheck(rightCheck));
+      continue;
+    }
+
+    if (!rightCheck) {
+      add(path, 'removed', describeHealthCheck(leftCheck));
+      continue;
+    }
+
+    for (const field of ['type', 'endpoint', 'timeout', 'invocationTimeout'] as const) {
+      if (leftCheck[field] !== rightCheck[field]) {
+        add(
+          `${path}.${field}`,
+          'changed',
+          String(leftCheck[field] ?? ''),
+          String(rightCheck[field] ?? '')
+        );
+      }
+    }
+  }
+}
+
+function compareEnvGroups(left: CfSnapshot, right: CfSnapshot, add: AddFinding): void {
+  for (const group of ['running', 'staging'] as const) {
+    const leftNames = new Set(left.envGroups?.[group] ?? []);
+    const rightNames = new Set(right.envGroups?.[group] ?? []);
+
+    for (const name of leftNames) {
+      if (!rightNames.has(name)) {
+        add(`envGroups.${group}.${name}`, 'removed', name);
+      }
+    }
+
+    for (const name of rightNames) {
+      if (!leftNames.has(name)) {
+        add(`envGroups.${group}.${name}`, 'added', undefined, name);
+      }
+    }
+  }
+}
+
+function describeHealthCheck(check: CfHealthCheckSnapshot | undefined): string {
+  if (!check) {
+    return '';
+  }
+
+  return [check.type, check.endpoint, check.timeout, check.invocationTimeout]
+    .filter((value) => value !== undefined)
+    .join('/');
 }
 
 function describeBinding(binding: CfBinding): string {

@@ -19,6 +19,9 @@ This is the entry point for humans and AI agents. Read in this order.
   — evidence and design constraints for the six-tool diagnostic suite.
 - [`02-research/2026-11-28-production-template-upgrade.md`](02-research/2026-11-28-production-template-upgrade.md)
   — evidence for the inherited template baseline.
+- [`02-research/2026-11-28-cf-assessment-and-hardening.md`](02-research/2026-11-28-cf-assessment-and-hardening.md)
+  — verified v3 endpoints, F1–F10 evidence, OOM classification and Node EOL
+  data.
 - [`02-research/_TEMPLATE.md`](02-research/_TEMPLATE.md) — template for new
   research notes. Dated notes use `YYYY-MM-DD-slug.md`.
 
@@ -28,6 +31,8 @@ This is the entry point for humans and AI agents. Read in this order.
   — implementation plan and outcome for the six-tool suite.
 - [`03-plans/2026-11-28-production-template-upgrade.md`](03-plans/2026-11-28-production-template-upgrade.md)
   — plan and outcome for the inherited template baseline.
+- [`03-plans/2026-11-28-cf-assessment-and-hardening.md`](03-plans/2026-11-28-cf-assessment-and-hardening.md)
+  — plan for the correctness fixes and the CF assessment layer.
 - [`03-plans/_TEMPLATE.md`](03-plans/_TEMPLATE.md) — template for new plans.
   Dated plans use `YYYY-MM-DD-slug.md`.
 
@@ -37,6 +42,8 @@ This is the entry point for humans and AI agents. Read in this order.
   — release automation and Trusted Publishing.
 - [`04-decisions/2026-11-28-package-entrypoints.md`](04-decisions/2026-11-28-package-entrypoints.md)
   — public API versus CAP plugin entrypoints.
+- [`04-decisions/2026-11-28-cf-readonly-allowlist.md`](04-decisions/2026-11-28-cf-readonly-allowlist.md)
+  — GET-only allow-list, redaction and deferred alias packages.
 - [`04-decisions/_TEMPLATE.md`](04-decisions/_TEMPLATE.md) — template for new
   decision records.
 
@@ -44,6 +51,10 @@ This is the entry point for humans and AI agents. Read in this order.
 
 - [`05-reference/API.md`](05-reference/API.md) — exported API, defaults,
   configuration precedence and packaging contract.
+- [`05-reference/CF_ASSESSMENT.md`](05-reference/CF_ASSESSMENT.md) — every CF
+  check ID, fix, docs anchor and permission.
+- [`05-reference/RELEASE.md`](05-reference/RELEASE.md) — first npm release
+  checklist and deferred adoption work.
 - [`05-reference/_TEMPLATE.md`](05-reference/_TEMPLATE.md) — template for new
   reference notes.
 

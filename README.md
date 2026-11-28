@@ -3,15 +3,16 @@
 [![CI](https://github.com/SanjayBabuSP/btp-health-check/actions/workflows/ci.yml/badge.svg)](https://github.com/SanjayBabuSP/btp-health-check/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/btp-health-check.svg)](https://www.npmjs.com/package/btp-health-check)
 [![license](https://img.shields.io/npm/l/btp-health-check.svg)](LICENSE)
-[![node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
+[![node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
 
 > All-in-one diagnostics for SAP BTP, CAP and Cloud Foundry: OData contract diff,
 > destination checks, memory guard, environment drift, i18n checks and dev user
 > switching.
 
 `btp-health-check` finds the errors that make a CAP app fail in QA or on BTP and
-explains what to change. It is one npm package with six tools, a CI-friendly CLI,
-a typed library API and an optional development-only CAP plugin.
+explains what to change. It is one npm package with six focused tools, two
+read-only Cloud Foundry assessments (`app` and `space`), a CI-friendly CLI, a
+typed library API and an optional development-only CAP plugin.
 
 | Tool                   | What it answers                                                               |
 | ---------------------- | ----------------------------------------------------------------------------- |
@@ -21,6 +22,8 @@ a typed library API and an optional development-only CAP plugin.
 | `cf-env-drift`         | What differs between DEV and QA: env, bindings, routes, memory, destinations? |
 | `cds-i18n-check`       | Which translation keys are missing, unused or duplicated?                     |
 | `cds-dev-users`        | How do I switch mocked CAP users without incognito windows?                   |
+| `app`                  | Is the deployed app healthy, sized, bound and configured for production?      |
+| `space`                | Which apps, services, routes and quotas need attention in this space?         |
 
 Everything is read-only. Tokens, passwords, client secrets and certificate
 material are never written to disk, and reports redact them by default.
@@ -36,13 +39,15 @@ npx btp-health-check --help
 ```
 
 `@sap/cds` is an optional peer dependency. The CLI and library work outside a CAP
-project; the development plugin activates only when CAP is present.
+project; the development plugin activates only when CAP is present. Node.js 22 or
+later is required; Node.js 20 reached end of life on 2026-04-30.
 
 ## CLI
 
 All tools are subcommands of `btp-health-check`. Each tool is also exposed under
-its own bin name, so `npx odata-contract-diff ...`, `npx cds-i18n-check ...` and
-the other names work as aliases.
+its own bin name after installation. `npx <alias>` resolves an npm _package_, not
+a bin inside another package, so use `npx -p btp-health-check <alias>` or
+`npx btp-health-check <subcommand>` when the package is not installed locally.
 
 ```bash
 npx btp-health-check odata old.xml new.xml --fail-on breaking
@@ -52,6 +57,15 @@ npx btp-health-check drift dev.json qa.json --rules expected.json
 npx btp-health-check i18n . --langs de,fr --fail-on missing,duplicate
 npx btp-health-check users --project .
 npx btp-health-check scan . --metadata ./metadata.xml --baseline ./baseline.xml
+npx btp-health-check app my-app
+npx btp-health-check space --deep
+```
+
+When installed globally or locally, the short aliases work directly:
+
+```bash
+npx -p btp-health-check odata-contract-diff old.xml new.xml
+npx -p btp-health-check cds-i18n-check . --langs de,fr
 ```
 
 ### OData contract diff
@@ -60,7 +74,7 @@ Compares two EDMX V2/V4 documents and classifies each change as `breaking`,
 `risky` or `compatible`.
 
 ```bash
-npx odata-contract-diff \
+npx -p btp-health-check odata-contract-diff \
   https://qa.example.com/sap/opu/odata/sap/API_X/$metadata \
   ./baseline.xml \
   --format markdown --fail-on breaking
@@ -104,9 +118,33 @@ npx btp-health-check memory suggest my-app --observed-rss 620
 Detects cgroup v1/v2, `MEMORY_LIMIT`, `MEMORY_AVAILABLE` and `VCAP_APPLICATION`
 limits, samples RSS/heap/external/ArrayBuffer memory, warns before the quota is
 hit and recommends `--max-old-space-size` and container memory. `explain` reads
-`cf app` and `cf events` and explains exit status 137 without requiring a live
-Cloud Foundry session in tests; saved outputs can be passed with `--app-text`,
-`--events` and `--logs`.
+v3 audit events, process stats and the remote process command/`NODE_OPTIONS`; it
+distinguishes a **container OOM** (exit 137) from a **V8 heap OOM** (exit 134 or
+the V8 fatal line), because the fixes are opposite. `cf logs --recent` is the
+only text source, and it is anchored and redacted. Saved `cf app`, `cf events`
+and log files can still be passed with `--app-text`, `--events` and `--logs` for
+offline analysis.
+
+### Cloud Foundry app and space assessment
+
+`app` is a read-only, one-shot assessment of a deployed app: state, instances,
+process stats, memory/disk usage, crash classes, heap-vs-quota, health check,
+`NODE_ENV`, Node.js end of life, stack, SSH, bindings, service operations,
+routes (optionally probed), plaintext secret names and the latest deployment.
+
+```bash
+npx btp-health-check app my-app
+npx btp-health-check app my-app --env prod --project . --probe --format markdown
+npx btp-health-check space --deep --format json
+npx btp-health-check cf record my-app --out ./my-app-bundle
+npx btp-health-check app my-app --from ./my-app-bundle --format text
+```
+
+Every report starts with the API endpoint, org and space so QA cannot be
+mistaken for PROD. `--from` replays a redacted bundle recorded by `cf record`
+and never calls Cloud Foundry. `destination --app my-app` loads the
+`destination`, `connectivity` and XSUAA credentials from the deployed app
+instead of a service key.
 
 ### CF environment drift
 
@@ -116,9 +154,11 @@ npx btp-health-check snapshot my-app --out qa.json
 npx btp-health-check drift dev.json qa.json --format html --output drift.html
 ```
 
-Snapshots contain env variables, service bindings and plans, routes, process
-counts and memory, buildpacks/stack and optional destinations. Secret env values
-are stored as hashes so differences are still visible without leaking values.
+Snapshots contain env variables, service bindings, plans and tags, routes,
+process counts and memory, health checks, buildpacks/stack, app state, SSH,
+`NODE_ENV`/`NODE_OPTIONS`, env-group names, the Node.js major and optional
+destinations. Secret env values are stored as hashes so differences are still
+visible without leaking values.
 Declare expected differences in a rules file:
 
 ```json
@@ -137,8 +177,8 @@ pipelines.
 ### i18n check
 
 ```bash
-npx cds-i18n-check . --langs de,fr --fail-on missing,duplicate
-npx cds-i18n-check . --format markdown --output i18n.md
+npx -p btp-health-check cds-i18n-check . --langs de,fr --fail-on missing,duplicate
+npx -p btp-health-check cds-i18n-check . --format markdown --output i18n.md
 ```
 
 Scans `.cds`, UI5 XML views and `manifest.json` for `{i18n>key}` usage, then
@@ -151,7 +191,7 @@ missing keys per language, unused keys, duplicates, extra keys and empty values.
 The CLI lists configured mocked users:
 
 ```bash
-npx cds-dev-users --project .
+npx -p btp-health-check cds-dev-users --project .
 ```
 
 Inside a CAP server in a mocked development profile the plugin adds:
@@ -224,12 +264,32 @@ The package root exposes all tools and types. CAP loads the plugin through
 
 ## Security
 
-- Read-only: the package never changes destinations, bindings, routes or app
-  configuration.
+- Read-only: every CF API call is a GET through `cf curl` and is checked against
+  an allow-list in `src/cf/allowlist.ts`. The only non-GET CF command is
+  `cf version`, `cf target` and `cf logs --recent`.
 - No telemetry, no token persistence, no `--show-secrets` default.
-- Secret-looking values are replaced with `‹redacted:sha256-prefix›`.
+- Secret-looking values are replaced with `‹redacted:sha256-prefix›`. Recorded
+  bundles are redacted and scanned by a regression test for JWTs, PEM material,
+  client secrets and credentials embedded in URLs.
 - Dev user switching fails closed outside mocked/basic development profiles.
 - Probes are opt-in, read-only by default and can be disabled with `--offline`.
+- `app` and `space` summaries need SpaceAuditor; reading app env, the full
+  process command, binding details, `cf record` and `destination --app` need
+  SpaceDeveloper. `--probe` needs network access to the route; it does not
+  modify the app.
+
+## Symptom to command
+
+| Symptom                                                      | Command                                                                         |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| Exit status 137 / out of memory                              | `btp-health-check memory explain my-app`                                        |
+| Need to know whether the heap or the container hit the limit | `btp-health-check app my-app`                                                   |
+| Destination returns 401/403/502/timeout                      | `btp-health-check destination S4_BP --probe`                                    |
+| QA behaves differently from DEV                              | `btp-health-check snapshot my-app --out qa.json`, then `drift dev.json qa.json` |
+| Is the deployment healthy?                                   | `btp-health-check app my-app --env prod --probe`                                |
+| Weekly space hygiene                                         | `btp-health-check space --format markdown`                                      |
+| Broken OData contract                                        | `btp-health-check odata old.xml new.xml --fail-on breaking`                     |
+| Missing translations                                         | `btp-health-check i18n . --langs de,fr`                                         |
 
 ## Development
 
@@ -250,6 +310,7 @@ npm run check:package
 | `npm run lint`             | ESLint with zero warnings                      |
 | `npm run format:check`     | Prettier check                                 |
 | `npm run check:package`    | Build, verify exports, publint, types and size |
+| `npm run test:coverage`    | Unit coverage (80% statements/lines/functions) |
 
 The integration test app lives in `test/app/` and proves that CAP auto-loads the
 plugin, the user cookie changes the OData identity, logout forces anonymous
@@ -259,6 +320,8 @@ access and the health endpoint reports project state.
 
 - `docs/01-canonical/AI_WIKI.md` — architecture and rationale
 - `docs/05-reference/API.md` — exported API and configuration
+- `docs/05-reference/CF_ASSESSMENT.md` — every CF check ID, fix and permission
+- `docs/05-reference/RELEASE.md` — first npm release checklist
 - `docs/AGENTS.md` — required research + plan workflow
 
 ## License

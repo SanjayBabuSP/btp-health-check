@@ -57,9 +57,12 @@ export {
   detectMemoryLimit,
   maxOldSpaceSizeMb,
   parseLimitValue,
+  parseMaxOldSpaceSize,
   recommendMemory,
+  recommendMemoryFromPeak,
 } from './memory/cgroup';
 export type { LimitDetectionOptions, MemoryLimit } from './memory/cgroup';
+export { classifyCrashEvents, classifyCrashLogs, mergeClassifications } from './memory/crash';
 export {
   analyzeMemorySample,
   explainCfCrash,
@@ -73,12 +76,76 @@ export { startMemoryGuard } from './memory/sampler';
 export type { MemoryGuardHandle } from './memory/sampler';
 export type {
   CfAppInfo,
+  CrashClass,
+  CrashClassification,
+  CrashEventEvidence,
   MemoryAnalysis,
+  MemoryEvidence,
   MemoryFinding,
   MemoryRecommendation,
   MemorySample,
+  MemoryVerdict,
+  MemoryVerdictClass,
+  ProcessUsageEvidence,
 } from './memory/types';
 export { cfCliRunner, collectCfSnapshot, normalizeSnapshot } from './drift/cf';
+export {
+  CfApiError,
+  cfCliRunner as cfClientRunner,
+  createCfClient,
+  friendlyCfError,
+  readCfError,
+} from './cf/client';
+export type { CfClient, CfClientOptions, CfListResult } from './cf/client';
+export { allowedPathPatterns, isAllowedPath, normalizeAllowedPath } from './cf/allowlist';
+export { createFixtureRunner, createRecordingRunner, loadFixtureIndex } from './cf/fixtures';
+export type { FixtureIndex, FixtureRequest } from './cf/fixtures';
+export { decodeTokenExpiry, parseCfVersion, readCfConfig, runPreflight } from './cf/preflight';
+export type { CfConfig, CfPreflightOptions, CfPreflightResult } from './cf/preflight';
+export {
+  collectAppEvidence,
+  collectSpaceEvidence,
+  resolveApp,
+  resolveSpaceGuidByName,
+} from './cf/evidence';
+export { assessApp, assessSpace } from './cf/assess';
+export { checkIds, failsCfAssessment, renderCfAssessment } from './cf/render';
+export type { CfRenderFormat } from './cf/render';
+export { openFixtureBundle, recordAppBundle } from './cf/record';
+export { loadAppBindings, loadAppDestinations } from './cf/destination';
+export type { AppDestinationOptions } from './cf/destination';
+export { detectNodeMajor, NODE_EOL_CHECKED_AT, NODE_EOL_SOURCE, nodeEolInfo } from './cf/node-eol';
+export type { NodeEolInfo, NodeEolRelease } from './cf/node-eol';
+export { readCdsRequires, readMtaResources, readProjectRequirements } from './cf/project';
+export type {
+  CfAppEvidence,
+  CfAppResource,
+  CfAssessOptions,
+  CfAssessmentReport,
+  CfAssessmentSummary,
+  CfBindingResource,
+  CfCheck,
+  CfCheckStatus,
+  CfCrashEvent,
+  CfDeploymentEvidence,
+  CfDestinationSummary,
+  CfDropletEvidence,
+  CfEnvEvidence,
+  CfEnvironment,
+  CfEvidenceOptions,
+  CfHealthCheck,
+  CfProcessResource,
+  CfProcessStats,
+  CfProjectRequirements,
+  CfQuotaEvidence,
+  CfRouteResource,
+  CfRunner as CfAssessmentRunner,
+  CfServiceInstanceResource,
+  CfSeverity,
+  CfSpaceEvidence,
+  CfSpaceRoute,
+  CfTargetInfo,
+} from './cf/types';
 export type { CfRunner, CollectOptions } from './drift/cf';
 export { compareSnapshots, hasUnexpectedDrift } from './drift/compare';
 export { renderDriftReport } from './drift/render';
@@ -86,6 +153,7 @@ export type { DriftFormat } from './drift/render';
 export type {
   CfBinding,
   CfDestination,
+  CfHealthCheckSnapshot,
   CfProcess,
   CfSnapshot,
   DriftFinding,

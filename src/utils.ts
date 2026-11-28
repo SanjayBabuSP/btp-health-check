@@ -36,6 +36,26 @@ export function redactSecret(value: unknown): string {
   return `‹redacted:${sha256Prefix(text)}›`;
 }
 
+const JWT_PATTERN = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/;
+const PEM_PATTERN = /-----BEGIN [A-Z ]*(?:PRIVATE KEY|CERTIFICATE)-----/;
+const URL_CREDENTIALS = /(https?:\/\/)([^/\s:@]+):([^/\s@]+)@/gi;
+const QUERY_SECRET =
+  /([?&](?:client_secret|clientsecret|password|passwd|token|access_token)=)[^&\s]+/gi;
+const ASSIGNMENT_SECRET =
+  /\b(client_secret|clientsecret|password|passwd|access_token|refresh_token)\s*[=:]\s*([^\s,;]+)/gi;
+
+/** Redacts secret-looking text that can appear inside non-secret property names. */
+export function redactText(text: string): string {
+  if (JWT_PATTERN.test(text) || PEM_PATTERN.test(text)) {
+    return redactSecret(text);
+  }
+
+  return text
+    .replace(URL_CREDENTIALS, '$1‹redacted-credentials›@')
+    .replace(QUERY_SECRET, '$1‹redacted›')
+    .replace(ASSIGNMENT_SECRET, '$1=‹redacted›');
+}
+
 /** Recursively redacts secret-looking properties. Safe for reports and logs. */
 export function redactDeep(value: unknown, key = ''): unknown {
   if (isSecretName(key)) {

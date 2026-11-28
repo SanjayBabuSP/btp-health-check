@@ -1,7 +1,8 @@
 import { collectCfSnapshot, normalizeSnapshot } from '../../src/drift/cf';
 import { compareSnapshots, hasUnexpectedDrift } from '../../src/drift/compare';
 import { renderDriftReport } from '../../src/drift/render';
-import type { CfRunner, CfSnapshot } from '../../src/drift/types';
+import type { CfSnapshot } from '../../src/drift/types';
+import { appApiResponses, createCfRunner, SPACE_GUID, TARGET } from '../helpers/cf-api';
 
 const LEFT: CfSnapshot = {
   schemaVersion: 1,
@@ -15,6 +16,13 @@ const LEFT: CfSnapshot = {
   processes: [{ type: 'web', instances: 1, memoryMb: 512, diskMb: 1024 }],
   buildpacks: ['nodejs_buildpack'],
   stack: 'cflinuxfs4',
+  appState: 'STARTED',
+  sshEnabled: false,
+  nodeEnv: 'production',
+  nodeOptions: '--max-old-space-size=384',
+  healthChecks: { web: { type: 'http', endpoint: '/health', invocationTimeout: 10 } },
+  envGroups: { running: ['GLOBAL'], staging: [] },
+  nodeVersion: { major: 22, source: 'droplet.buildpacks.detect_output' },
   destinations: [{ name: 'S4', properties: { URL: 'https://dev', Password: '‹redacted:a›' } }],
 };
 
@@ -30,6 +38,13 @@ const RIGHT: CfSnapshot = {
   processes: [{ type: 'web', instances: 2, memoryMb: 1024, diskMb: 1024 }],
   buildpacks: ['nodejs_buildpack', 'binary_buildpack'],
   stack: 'cflinuxfs4',
+  appState: 'STOPPED',
+  sshEnabled: true,
+  nodeEnv: 'development',
+  nodeOptions: '--max-old-space-size=768',
+  healthChecks: { web: { type: 'process' } },
+  envGroups: { running: ['GLOBAL', 'QA_ONLY'], staging: [] },
+  nodeVersion: { major: 20, source: 'droplet.buildpacks.detect_output' },
   destinations: [
     { name: 'S4', properties: { URL: 'https://qa', Password: '‹redacted:b›' } },
     { name: 'NEW', properties: { URL: 'https://new' } },
@@ -37,110 +52,118 @@ const RIGHT: CfSnapshot = {
 };
 
 describe('CF snapshot collection', () => {
-  const responses = new Map<string, unknown>([
-    ['app demo --guid', 'app-guid\n'],
-    [
-      'curl /v3/apps/app-guid',
-      { name: 'demo', relationships: { space: { data: { guid: 'space-guid' } } } },
-    ],
-    [
-      'curl /v3/spaces/space-guid?include=organization',
-      { name: 'dev', included: { organizations: [{ name: 'org' }] } },
-    ],
-    [
-      'curl /v3/apps/app-guid/env',
-      {
-        environment_variables: { LOG_LEVEL: 'debug', DB_PASSWORD: 'secret' },
-      },
-    ],
-    [
-      'curl /v3/apps/app-guid/processes',
-      {
-        resources: [
-          {
-            type: 'web',
-            instances: 1,
-            memory_in_mb: 512,
-            disk_in_mb: 1024,
-            command: 'npm start',
-          },
-        ],
-      },
-    ],
-    ['curl /v3/apps/app-guid/routes', { resources: [{ url: 'demo.example.com' }] }],
-    [
-      'curl /v3/apps/app-guid/service_bindings',
-      {
-        resources: [
-          {
-            name: 'db',
-            type: 'app',
-            relationships: { service_instance: { data: { guid: 'si-guid' } } },
-          },
-        ],
-      },
-    ],
-    [
-      'curl /v3/service_instances/si-guid?include=service_plan',
-      { included: { service_plans: [{ name: 'hdi-shared' }] } },
-    ],
-    [
-      'curl /v3/apps/app-guid/droplets?current=true',
-      {
-        resources: [
-          {
-            buildpacks: [{ name: 'nodejs_buildpack' }],
-            stack: 'cflinuxfs4',
-          },
-        ],
-      },
-    ],
-  ]);
-
-  const runner: CfRunner = (args) => {
-    const key = args.join(' ');
-    const value = responses.get(key);
-
-    if (value === undefined) {
-      throw new Error(`unexpected cf command: ${key}`);
-    }
-
-    return typeof value === 'string' ? value : JSON.stringify(value);
-  };
-
-  it('collects and redacts a snapshot through cf curl', () => {
-    const snapshot = collectCfSnapshot('demo', {
-      runner,
+  it('collects and redacts a snapshot through the v3 API', async () => {
+    const snapshot = await collectCfSnapshot('demo', {
+      runner: createCfRunner(appApiResponses()),
+      target: TARGET,
       collectedAt: '2026-01-01T00:00:00.000Z',
       destinations: [{ name: 'S4', properties: { URL: 'https://s4', Password: 'secret' } }],
     });
 
     expect(snapshot).toMatchObject({
       app: 'demo',
-      space: 'dev',
+      space: 'space',
       org: 'org',
       routes: ['demo.example.com'],
       stack: 'cflinuxfs4',
       buildpacks: ['nodejs_buildpack'],
       collectedAt: '2026-01-01T00:00:00.000Z',
+      appState: 'STARTED',
+      sshEnabled: false,
+      nodeEnv: 'production',
+      envGroups: { running: ['GLOBAL'], staging: ['STAGE'] },
+      nodeVersion: { major: 22, source: 'droplet.buildpacks.detect_output' },
     });
     expect(snapshot.env.LOG_LEVEL).toBe('debug');
     expect(snapshot.env.DB_PASSWORD).toContain('redacted');
+    expect(snapshot.env.NODE_OPTIONS).toBe('--max-old-space-size=256');
     expect(snapshot.destinations?.[0]?.properties.URL).toBe('https://s4');
     expect(snapshot.destinations?.[0]?.properties.Password).toContain('redacted');
-    expect(snapshot.bindings).toEqual([{ name: 'db', type: 'app', plan: 'hdi-shared' }]);
-    expect(snapshot.processes[0]).toMatchObject({ type: 'web', memoryMb: 512, instances: 1 });
+    expect(snapshot.bindings).toEqual([
+      {
+        name: 'db',
+        type: 'app',
+        service: 'db-instance',
+        plan: 'hdi-shared',
+        tags: ['database'],
+      },
+    ]);
+    expect(snapshot.processes[0]).toMatchObject({
+      type: 'web',
+      memoryMb: 512,
+      instances: 1,
+      healthCheck: { type: 'http', endpoint: '/health', invocationTimeout: 10 },
+    });
   });
 
-  it('fails when the app GUID cannot be resolved', () => {
-    expect(() => collectCfSnapshot('demo', { runner: () => '' })).toThrow(/GUID/);
+  it('F1/F7: bindings use the corrected endpoint and fields[service_plan]', async () => {
+    const snapshot = await collectCfSnapshot('demo', {
+      runner: createCfRunner(appApiResponses()),
+      target: TARGET,
+    });
+
+    expect(snapshot.bindings).toHaveLength(1);
+    expect(snapshot.bindings[0]?.plan).toBe('hdi-shared');
   });
 
-  it('validates snapshot input', () => {
+  it('fails when the app is not found', async () => {
+    const runner = createCfRunner(
+      new Map([
+        [`curl /v3/apps?names=demo&per_page=2&space_guids=${SPACE_GUID}`, { resources: [] }],
+      ])
+    );
+
+    await expect(collectCfSnapshot('demo', { runner, target: TARGET })).rejects.toThrow(
+      /not found/
+    );
+  });
+
+  it('F9: snapshot includes runtime, health-check and env-group fields', () => {
+    const snapshot = normalizeSnapshot({
+      app: 'x',
+      appState: 'STARTED',
+      sshEnabled: true,
+      nodeEnv: 'production',
+      nodeOptions: '--max-old-space-size=256',
+      healthChecks: { web: { type: 'http', invocationTimeout: 10 } },
+      envGroups: { running: ['GLOBAL'] },
+      nodeVersion: { major: 22 },
+    });
+
+    expect(snapshot).toMatchObject({
+      appState: 'STARTED',
+      sshEnabled: true,
+      nodeEnv: 'production',
+      nodeOptions: '--max-old-space-size=256',
+      healthChecks: { web: { type: 'http', invocationTimeout: 10 } },
+      envGroups: { running: ['GLOBAL'] },
+      nodeVersion: { major: 22 },
+    });
+  });
+
+  it('validates snapshot input and preserves the new fields', () => {
     expect(() => normalizeSnapshot(null)).toThrow(/object/);
     expect(() => normalizeSnapshot({})).toThrow(/app/);
-    expect(normalizeSnapshot({ app: 'x' })).toMatchObject({
+    expect(
+      normalizeSnapshot({
+        app: 'x',
+        appState: 'STARTED',
+        sshEnabled: true,
+        nodeEnv: 'production',
+        nodeOptions: '--max-old-space-size=256',
+        healthChecks: { web: { type: 'http', invocationTimeout: 10 } },
+        envGroups: { running: ['GLOBAL'] },
+        nodeVersion: { major: 22 },
+      })
+    ).toMatchObject({
       app: 'x',
+      appState: 'STARTED',
+      sshEnabled: true,
+      nodeEnv: 'production',
+      nodeOptions: '--max-old-space-size=256',
+      healthChecks: { web: { type: 'http', invocationTimeout: 10 } },
+      envGroups: { running: ['GLOBAL'] },
+      nodeVersion: { major: 22 },
       env: {},
       bindings: [],
       routes: [],
@@ -150,7 +173,7 @@ describe('CF snapshot collection', () => {
 });
 
 describe('CF drift comparison', () => {
-  it('reports env, binding, route, process, buildpack and destination drift', () => {
+  it('reports env, binding, route, process, buildpack, runtime and destination drift', () => {
     const report = compareSnapshots(LEFT, RIGHT);
     const paths = report.findings.map((finding) => finding.path);
 
@@ -167,6 +190,15 @@ describe('CF drift comparison', () => {
         'processes.web.instances',
         'processes.web.memoryMb',
         'buildpacks',
+        'appState',
+        'sshEnabled',
+        'nodeEnv',
+        'nodeOptions',
+        'healthChecks.web.type',
+        'healthChecks.web.endpoint',
+        'healthChecks.web.invocationTimeout',
+        'envGroups.running.QA_ONLY',
+        'nodeVersion.major',
         'destinations.S4.URL',
         'destinations.NEW',
       ])
@@ -184,6 +216,13 @@ describe('CF drift comparison', () => {
         { path: 'destinations.**' },
         { path: 'processes.web.**' },
         { path: 'bindings.**' },
+        { path: 'appState' },
+        { path: 'sshEnabled' },
+        { path: 'nodeEnv' },
+        { path: 'nodeOptions' },
+        { path: 'healthChecks.**' },
+        { path: 'envGroups.**' },
+        { path: 'nodeVersion.**' },
       ],
     });
 

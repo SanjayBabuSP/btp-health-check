@@ -70,24 +70,30 @@
     "prepublishOnly": "node scripts/check-publishable.mjs && npm run build && npm run verify"
   },
   "keywords": [
-    "sap",
+    "audit-events",
     "btp",
     "cap",
     "cds",
     "cds-plugin",
-    "cloud-foundry",
+    "cf-cli",
     "cloud-connector",
-    "destination",
-    "odata",
+    "cloud-foundry",
     "contract-diff",
+    "destination",
     "diagnostics",
+    "drift",
+    "exit-137",
     "i18n",
     "memory",
-    "drift",
-    "troubleshooting"
+    "odata",
+    "out-of-memory",
+    "principal-propagation",
+    "sap",
+    "troubleshooting",
+    "xsuaa"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "peerDependencies": {
     "@sap/cds": ">=9"

@@ -1,61 +1,115 @@
-import { execFileSync } from 'node:child_process';
-import type { CfBinding, CfDestination, CfProcess, CfSnapshot } from './types';
-import { isRecord, redactSecret, isSecretName } from '../utils';
+import { createCfClient, cfCliRunner, type CfClient, type CfRunner } from '../cf/client';
+import { collectAppEvidence } from '../cf/evidence';
+import { detectNodeMajor } from '../cf/node-eol';
+import { runPreflight } from '../cf/preflight';
+import { redactText } from '../cf/redact';
+import type { CfTargetInfo } from '../cf/types';
+import type {
+  CfBinding,
+  CfDestination,
+  CfHealthCheckSnapshot,
+  CfProcess,
+  CfSnapshot,
+} from './types';
+import { isSecretName, isRecord, redactSecret } from '../utils';
 
-/** Runs one `cf` command and returns stdout. */
-export type CfRunner = (args: string[]) => string;
-
-/** Default runner backed by the Cloud Foundry CLI. */
-export function cfCliRunner(args: string[]): string {
-  return execFileSync('cf', args, {
-    encoding: 'utf8',
-    timeout: 60000,
-    maxBuffer: 10 * 1024 * 1024,
-  });
-}
+export { cfCliRunner };
+export type { CfRunner };
 
 export interface CollectOptions {
   destinations?: CfDestination[];
   collectedAt?: string;
   runner?: CfRunner;
+  client?: CfClient;
+  target?: CfTargetInfo;
+  spaceName?: string;
+  onWarning?: (message: string) => void;
 }
 
 /**
  * Collects a redacted CF snapshot through the v3 API using `cf curl`.
  * Secrets in user-provided environment variables are replaced with hashes.
  */
-export function collectCfSnapshot(app: string, options: CollectOptions = {}): CfSnapshot {
+export async function collectCfSnapshot(
+  app: string,
+  options: CollectOptions = {}
+): Promise<CfSnapshot> {
   const runner = options.runner ?? cfCliRunner;
-  const guid = runner(['app', app, '--guid']).trim().split(/\s+/).at(-1);
+  const client = options.client ?? createCfClient({ runner, onWarning: options.onWarning });
+  const target =
+    options.target ??
+    (
+      await runPreflight({
+        client,
+        runner,
+        spaceName: options.spaceName,
+        requireTarget: true,
+      })
+    ).target;
+  const evidence = await collectAppEvidence(client, target, app, {
+    spaceName: options.spaceName,
+  });
+  const nodeVersion = detectNodeMajor({
+    variables: evidence.env.variables,
+    staging: evidence.env.stagingSelected,
+    running: evidence.env.runningSelected,
+    droplet: evidence.droplet,
+  });
+  const healthChecks: Record<string, CfHealthCheckSnapshot> = {};
 
-  if (!guid) {
-    throw new Error(`Could not resolve the GUID of app "${app}".`);
+  for (const process of evidence.processes) {
+    if (process.healthCheck) {
+      healthChecks[process.type] = process.healthCheck;
+    }
   }
-
-  const appDoc = getJson(runner, `/v3/apps/${guid}`);
-  const spaceGuid = readRelationshipGuid(appDoc.relationships, 'space');
-  const spaceDoc = spaceGuid
-    ? tryJson(runner, `/v3/spaces/${spaceGuid}?include=organization`)
-    : undefined;
-  const envDoc = getJson(runner, `/v3/apps/${guid}/env`);
-  const processDoc = getJson(runner, `/v3/apps/${guid}/processes`);
-  const routeDoc = getJson(runner, `/v3/apps/${guid}/routes`);
-  const bindingDoc = getJson(runner, `/v3/apps/${guid}/service_bindings`);
-  const dropletDoc = tryJson(runner, `/v3/apps/${guid}/droplets?current=true`);
 
   return {
     schemaVersion: 1,
-    app: readString(appDoc.name) ?? app,
-    space: readString(spaceDoc?.name),
-    org: readOrganizationName(spaceDoc),
+    app: evidence.app.name,
+    space: target.space,
+    org: target.org,
     collectedAt: options.collectedAt ?? new Date().toISOString(),
-    env: readEnvironment(envDoc),
-    bindings: readBindings(runner, bindingDoc),
-    routes: readRoutes(routeDoc),
-    processes: readProcesses(processDoc),
-    buildpacks: readBuildpacks(dropletDoc),
-    stack: readStack(dropletDoc),
+    env: redactEnvironment({
+      ...evidence.env.stagingSelected,
+      ...evidence.env.runningSelected,
+      ...evidence.env.variables,
+    }),
+    bindings: evidence.bindings.map(readBindingFromEvidence),
+    routes: evidence.routes.map((route) => route.url).sort(),
+    processes: evidence.processes.map(readProcessFromEvidence),
+    buildpacks: evidence.droplet?.buildpacks
+      .map((buildpack) => buildpack.name)
+      .filter((name): name is string => Boolean(name)),
+    stack: evidence.droplet?.stack,
+    appState: evidence.app.state,
+    sshEnabled: evidence.sshEnabled,
+    nodeEnv:
+      evidence.env.variables.NODE_ENV ??
+      evidence.env.runningSelected.NODE_ENV ??
+      evidence.env.stagingSelected.NODE_ENV,
+    nodeOptions: redactOptional(
+      evidence.env.variables.NODE_OPTIONS ??
+        evidence.env.runningSelected.NODE_OPTIONS ??
+        evidence.env.stagingSelected.NODE_OPTIONS
+    ),
+    healthChecks,
+    envGroups: {
+      running: evidence.envGroups.running?.names,
+      staging: evidence.envGroups.staging?.names,
+    },
+    nodeVersion: {
+      major: nodeVersion.major,
+      source: nodeVersion.source,
+      raw: nodeVersion.raw,
+    },
     destinations: options.destinations?.map(redactDestination),
+    metadata: {
+      target: {
+        apiUrl: target.apiUrl === undefined ? undefined : redactText(target.apiUrl),
+        org: target.org,
+        space: target.space,
+      },
+    },
   };
 }
 
@@ -85,6 +139,13 @@ export function normalizeSnapshot(value: unknown): CfSnapshot {
       : [],
     buildpacks: Array.isArray(value.buildpacks) ? value.buildpacks.map(String) : undefined,
     stack: readString(value.stack),
+    appState: readString(value.appState),
+    sshEnabled: typeof value.sshEnabled === 'boolean' ? value.sshEnabled : undefined,
+    nodeEnv: readString(value.nodeEnv),
+    nodeOptions: readString(value.nodeOptions),
+    healthChecks: readHealthChecks(value.healthChecks),
+    envGroups: readEnvGroups(value.envGroups),
+    nodeVersion: readNodeVersion(value.nodeVersion),
     destinations: Array.isArray(value.destinations)
       ? value.destinations.filter(isRecord).map(readDestination)
       : undefined,
@@ -92,120 +153,102 @@ export function normalizeSnapshot(value: unknown): CfSnapshot {
   };
 }
 
-function readEnvironment(value: Record<string, unknown> | undefined): Record<string, string> {
-  const variables = isRecord(value?.environment_variables) ? value.environment_variables : {};
+function redactOptional(value: string | undefined): string | undefined {
+  return value === undefined ? undefined : redactText(value);
+}
+
+function redactEnvironment(value: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
 
-  for (const [key, entry] of Object.entries(variables)) {
-    if (typeof entry === 'string' || typeof entry === 'number' || typeof entry === 'boolean') {
-      const text = String(entry);
-      env[key] = isSecretName(key) ? redactSecret(text) : text;
-    }
+  for (const [key, entry] of Object.entries(value)) {
+    env[key] = isSecretName(key) ? redactSecret(entry) : redactText(entry);
   }
 
   return env;
 }
 
-function readBindings(runner: CfRunner, value: Record<string, unknown> | undefined): CfBinding[] {
-  const resources = Array.isArray(value?.resources) ? value.resources.filter(isRecord) : [];
-
-  return resources.map((resource) => {
-    const name = readString(resource.name) ?? 'unnamed';
-    const instanceGuid = readRelationshipGuid(resource.relationships, 'service_instance');
-    const plan = instanceGuid ? readServicePlan(runner, instanceGuid) : undefined;
-
-    return {
-      name,
-      type: readString(resource.type),
-      plan,
-    };
-  });
+function readBindingFromEvidence(binding: {
+  name: string;
+  type?: string;
+  serviceInstanceName?: string;
+  planName?: string;
+  tags: string[];
+}): CfBinding {
+  return {
+    name: binding.name,
+    type: binding.type,
+    service: binding.serviceInstanceName,
+    plan: binding.planName,
+    tags: binding.tags.length > 0 ? binding.tags.sort() : undefined,
+  };
 }
 
-function readServicePlan(runner: CfRunner, instanceGuid: string): string | undefined {
-  const instance = tryJson(runner, `/v3/service_instances/${instanceGuid}?include=service_plan`);
-  const included = instance?.included;
-
-  if (isRecord(included)) {
-    const plans = Array.isArray(included.service_plans)
-      ? included.service_plans.filter(isRecord)
-      : [];
-    return plans.map((plan) => readString(plan.name)).find(Boolean);
-  }
-
-  return undefined;
+function readProcessFromEvidence(process: {
+  type: string;
+  instances: number;
+  memoryInMb: number;
+  diskInMb: number;
+  command?: string;
+  healthCheck?: CfHealthCheckSnapshot;
+}): CfProcess {
+  return {
+    type: process.type,
+    instances: process.instances,
+    memoryMb: process.memoryInMb,
+    diskMb: process.diskInMb,
+    command: process.command,
+    healthCheck: process.healthCheck,
+  };
 }
 
-function readRoutes(value: Record<string, unknown> | undefined): string[] {
-  const resources = Array.isArray(value?.resources) ? value.resources.filter(isRecord) : [];
-
-  return resources
-    .map((route) => readString(route.url) ?? readString(route.path))
-    .filter((value): value is string => Boolean(value))
-    .sort();
-}
-
-function readProcesses(value: Record<string, unknown> | undefined): CfProcess[] {
-  const resources = Array.isArray(value?.resources) ? value.resources.filter(isRecord) : [];
-
-  return resources.map((process) => ({
-    type: readString(process.type) ?? 'web',
-    instances: Number(process.instances) || 0,
-    memoryMb: Number(process.memory_in_mb) || 0,
-    diskMb: Number(process.disk_in_mb) || 0,
-    command: readString(process.command),
-  }));
-}
-
-function readBuildpacks(value: Record<string, unknown> | undefined): string[] | undefined {
-  const droplet = firstResource(value);
-
-  if (!droplet || !Array.isArray(droplet.buildpacks)) {
+function readHealthChecks(value: unknown): Record<string, CfHealthCheckSnapshot> | undefined {
+  if (!isRecord(value)) {
     return undefined;
   }
 
-  return droplet.buildpacks
-    .filter(isRecord)
-    .map((buildpack) => readString(buildpack.name) ?? readString(buildpack.buildpack_name))
-    .filter((name): name is string => Boolean(name));
-}
+  const result: Record<string, CfHealthCheckSnapshot> = {};
 
-function readStack(value: Record<string, unknown> | undefined): string | undefined {
-  return readString(firstResource(value)?.stack);
-}
-
-function firstResource(
-  value: Record<string, unknown> | undefined
-): Record<string, unknown> | undefined {
-  const resources = Array.isArray(value?.resources) ? value.resources.filter(isRecord) : [];
-  return resources[0];
-}
-
-function readOrganizationName(spaceDoc: Record<string, unknown> | undefined): string | undefined {
-  const included = spaceDoc?.included;
-
-  if (isRecord(included) && Array.isArray(included.organizations)) {
-    return included.organizations
-      .filter(isRecord)
-      .map((org) => readString(org.name))
-      .find(Boolean);
+  for (const [key, entry] of Object.entries(value)) {
+    if (isRecord(entry)) {
+      result[key] = readHealthCheck(entry);
+    }
   }
 
-  return undefined;
+  return result;
 }
 
-function readRelationshipGuid(relationships: unknown, name: string): string | undefined {
-  if (!isRecord(relationships)) {
+function readHealthCheck(value: Record<string, unknown>): CfHealthCheckSnapshot {
+  return {
+    type: readString(value.type),
+    endpoint: readString(value.endpoint),
+    timeout: readNumber(value.timeout),
+    invocationTimeout: readNumber(value.invocationTimeout),
+  };
+}
+
+function readEnvGroups(value: unknown): { running?: string[]; staging?: string[] } | undefined {
+  if (!isRecord(value)) {
     return undefined;
   }
 
-  const relationship = relationships[name];
+  return {
+    running: Array.isArray(value.running) ? value.running.map(String).sort() : undefined,
+    staging: Array.isArray(value.staging) ? value.staging.map(String).sort() : undefined,
+  };
+}
 
-  if (!isRecord(relationship) || !isRecord(relationship.data)) {
+function readNodeVersion(
+  value: unknown
+): { major?: number; source?: string; raw?: string } | undefined {
+  if (!isRecord(value)) {
     return undefined;
   }
 
-  return readString(relationship.data.guid);
+  return {
+    major: readNumber(value.major),
+    source: readString(value.source),
+    raw: readString(value.raw),
+  };
 }
 
 function redactDestination(destination: CfDestination): CfDestination {
@@ -226,6 +269,7 @@ function readBinding(value: Record<string, unknown>): CfBinding {
     type: readString(value.type),
     service: readString(value.service),
     plan: readString(value.plan),
+    tags: Array.isArray(value.tags) ? value.tags.map(String).sort() : undefined,
   };
 }
 
@@ -236,6 +280,7 @@ function readProcess(value: Record<string, unknown>): CfProcess {
     memoryMb: Number(value.memoryMb) || 0,
     diskMb: Number(value.diskMb) || 0,
     command: readString(value.command),
+    healthCheck: isRecord(value.healthCheck) ? readHealthCheck(value.healthCheck) : undefined,
   };
 }
 
@@ -246,7 +291,7 @@ function readDestination(value: Record<string, unknown>): CfDestination {
   };
 }
 
-function readStringRecord(value: unknown, redact = false): Record<string, string> {
+function readStringRecord(value: unknown): Record<string, string> {
   if (!isRecord(value)) {
     return {};
   }
@@ -256,32 +301,17 @@ function readStringRecord(value: unknown, redact = false): Record<string, string
   for (const [key, entry] of Object.entries(value)) {
     if (typeof entry === 'string' || typeof entry === 'number' || typeof entry === 'boolean') {
       const text = String(entry);
-      result[key] = redact || isSecretName(key) ? redactSecret(text) : text;
+      result[key] = isSecretName(key) ? redactSecret(text) : text;
     }
   }
 
   return result;
 }
 
-function getJson(runner: CfRunner, path: string): Record<string, unknown> {
-  const parsed = tryJson(runner, path);
-
-  if (!parsed) {
-    throw new Error(`cf curl ${path} did not return a JSON object.`);
-  }
-
-  return parsed;
-}
-
-function tryJson(runner: CfRunner, path: string): Record<string, unknown> | undefined {
-  try {
-    const parsed: unknown = JSON.parse(runner(['curl', path]));
-    return isRecord(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function readString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function readNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }

@@ -55,34 +55,72 @@ Types: `ODataModel`, `EntityTypeDefinition`, `EntitySetDefinition`,
 
 ## Memory guard
 
-| Export                                    | Type                           | Description                             |
-| ----------------------------------------- | ------------------------------ | --------------------------------------- |
-| `detectMemoryLimit(options?)`             | `(...) => MemoryLimit`         | Env, cgroup v2, cgroup v1.              |
-| `parseLimitValue(value)`                  | `(...) => number \| undefined` | Parse `max`, bytes, `512M`, `1G`.       |
-| `maxOldSpaceSizeMb(execArgv?)`            | `(...) => number \| undefined` | Read `--max-old-space-size`.            |
-| `recommendMemory(limitBytes?)`            | `(...) => recommendation`      | V8 and container recommendation.        |
-| `sampleMemory(options?)`                  | `(...) => MemorySample`        | Current or injected process sample.     |
-| `analyzeMemorySample(sample, options?)`   | `(...) => MemoryAnalysis`      | Threshold and native-memory findings.   |
-| `parseCfApp(text)`                        | `(...) => CfAppInfo`           | Parse `cf app` output.                  |
-| `explainCfCrash(options?)`                | `(...) => MemoryAnalysis`      | Explain 137/crash/V8-limit evidence.    |
-| `renderMemoryAnalysis(sample?, analysis)` | `(...) => string`              | Terminal report.                        |
-| `formatRecommendation(recommendation)`    | `(...) => string`              | One-line recommendation.                |
-| `startMemoryGuard(options?)`              | `(...) => MemoryGuardHandle`   | Runtime sampler with optional snapshot. |
+| Export                                    | Type                             | Description                                    |
+| ----------------------------------------- | -------------------------------- | ---------------------------------------------- |
+| `detectMemoryLimit(options?)`             | `(...) => MemoryLimit`           | Env, cgroup v2, cgroup v1.                     |
+| `parseLimitValue(value)`                  | `(...) => number \| undefined`   | Parse `max`, bytes, `512M`, `1G`.              |
+| `parseMaxOldSpaceSize(text)`              | `(...) => number \| undefined`   | Read `--max-old-space-size` from a command.    |
+| `maxOldSpaceSizeMb(execArgv?)`            | `(...) => number \| undefined`   | Read `--max-old-space-size` from execArgv.     |
+| `recommendMemory(limitBytes?)`            | `(...) => recommendation`        | V8 and container recommendation.               |
+| `recommendMemoryFromPeak(peak, limit?)`   | `(...) => recommendation`        | 30% container headroom, 75% old space.         |
+| `classifyCrashEvents(events)`             | `(...) => CrashClassification[]` | Container OOM, V8 heap OOM, app, health check. |
+| `classifyCrashLogs(text)`                 | `(...) => CrashClassification[]` | Anchored log-line classification.              |
+| `sampleMemory(options?)`                  | `(...) => MemorySample`          | Current or injected process sample.            |
+| `analyzeMemorySample(sample, options?)`   | `(...) => MemoryAnalysis`        | Threshold and native-memory findings.          |
+| `parseCfApp(text)`                        | `(...) => CfAppInfo`             | Offline `cf app` fallback parser.              |
+| `explainCfCrash(options?)`                | `(...) => MemoryAnalysis`        | Structured evidence verdict and fix.           |
+| `renderMemoryAnalysis(sample?, analysis)` | `(...) => string`                | Terminal report.                               |
+| `formatRecommendation(recommendation)`    | `(...) => string`                | One-line recommendation.                       |
+| `startMemoryGuard(options?)`              | `(...) => MemoryGuardHandle`     | Runtime sampler with optional snapshot.        |
+
+`explainCfCrash` no longer reads the CLI's `process.execArgv`. Pass
+`processCommand`, `nodeOptions`, `heapLimitMb`, `events` and `usage` from the
+deployed app's evidence instead. `MemoryAnalysis` now includes `verdict`,
+`evidence`, `crashes`, `observedPeakRssBytes`, `heapLimitMb` and
+`heapLimitSource`.
+
+## Cloud Foundry client and assessment
+
+| Export                                                                       | Type                                       | Description                                       |
+| ---------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------- |
+| `createCfClient(options?)`                                                   | `(...) => CfClient`                        | GET-only client with pagination and error bodies. |
+| `CfApiError`, `friendlyCfError(error)`                                       | class/function                             | Typed CF failure and next action.                 |
+| `normalizeAllowedPath(path)`, `isAllowedPath(path)`, `allowedPathPatterns()` | functions                                  | GET-only path guard.                              |
+| `createFixtureRunner(dir)`, `createRecordingRunner(options)`                 | functions                                  | Offline replay and redacted recording.            |
+| `runPreflight(options)`                                                      | `(...) => Promise<CfPreflightResult>`      | CLI v8 gate, target and token expiry.             |
+| `readCfConfig`, `parseCfVersion`, `decodeTokenExpiry`                        | functions                                  | Config/token helpers.                             |
+| `collectAppEvidence(client, target, name)`                                   | `(...) => Promise<CfAppEvidence>`          | All app evidence through v3.                      |
+| `collectSpaceEvidence(client, target, options?)`                             | `(...) => Promise<CfSpaceEvidence>`        | Space evidence and optional deep app evidence.    |
+| `assessApp(evidence, options?)`                                              | `(...) => Promise<CfAssessmentReport>`     | App checks.                                       |
+| `assessSpace(evidence, options?)`                                            | `(...) => Promise<CfAssessmentReport>`     | Space checks.                                     |
+| `renderCfAssessment(report, format?)`                                        | `(...) => string`                          | `text`, `json`, `markdown`, `sarif`.              |
+| `failsCfAssessment(report, failOn?)`                                         | `(...) => boolean`                         | CI decision.                                      |
+| `recordAppBundle(options)`                                                   | `(...) => Promise<...>`                    | `cf record` implementation.                       |
+| `openFixtureBundle(dir)`                                                     | `(...) => { client, target, index }`       | `--from` implementation.                          |
+| `loadAppBindings(client, target, app)`                                       | `(...) => Promise<BindingCollection>`      | `destination --app` credentials.                  |
+| `loadAppDestinations(client, target, app)`                                   | `(...) => Promise<CfDestinationSummary[]>` | Best-effort destination proxy check.              |
+| `nodeEolInfo`, `detectNodeMajor`                                             | functions                                  | Node.js EOL table and detection.                  |
+| `readProjectRequirements(root)`                                              | `(...) => CfProjectRequirements`           | `mta.yaml` and `package.json` cross-check.        |
+
+`CfCheck` uses `pass`, `warn`, `fail`, `info` and `skip`; every check has a
+stable ID and a docs anchor from `docs/05-reference/CF_ASSESSMENT.md`.
 
 ## CF drift
 
-| Export                                  | Type                   | Description                                                         |
-| --------------------------------------- | ---------------------- | ------------------------------------------------------------------- |
-| `collectCfSnapshot(app, options?)`      | `(...) => CfSnapshot`  | Collect through `cf curl`, redacted.                                |
-| `normalizeSnapshot(value)`              | `(...) => CfSnapshot`  | Validate saved snapshots.                                           |
-| `cfCliRunner(args)`                     | `(...) => string`      | Default CF CLI runner.                                              |
-| `compareSnapshots(left, right, rules?)` | `(...) => DriftReport` | Compare env, bindings, routes, processes, buildpacks, destinations. |
-| `hasUnexpectedDrift(report)`            | `(...) => boolean`     | CI decision.                                                        |
-| `renderDriftReport(report, format)`     | `(...) => string`      | `text`, `json`, `markdown`, `html`.                                 |
+| Export                                  | Type                           | Description                                                         |
+| --------------------------------------- | ------------------------------ | ------------------------------------------------------------------- |
+| `collectCfSnapshot(app, options?)`      | `(...) => Promise<CfSnapshot>` | Collect through `cf curl`, redacted.                                |
+| `normalizeSnapshot(value)`              | `(...) => CfSnapshot`          | Validate saved snapshots.                                           |
+| `cfCliRunner(args)`                     | `(...) => string`              | Default CF CLI runner.                                              |
+| `compareSnapshots(left, right, rules?)` | `(...) => DriftReport`         | Compare env, bindings, routes, processes, buildpacks, destinations. |
+| `hasUnexpectedDrift(report)`            | `(...) => boolean`             | CI decision.                                                        |
+| `renderDriftReport(report, format)`     | `(...) => string`              | `text`, `json`, `markdown`, `html`.                                 |
 
 Snapshot shape: `CfSnapshot` with `schemaVersion: 1`, `app`, optional
 `space`/`org`/`collectedAt`/`metadata`, `env`, `bindings`, `routes`,
-`processes`, `buildpacks`, `stack`, `destinations`.
+`processes`, `buildpacks`, `stack`, `appState`, `sshEnabled`, `nodeEnv`,
+`nodeOptions`, `healthChecks`, `envGroups`, `nodeVersion`, `destinations`.
+`collectCfSnapshot` is asynchronous because the v3 client follows pagination.
 
 ## i18n check
 
@@ -129,7 +167,9 @@ Precedence: `BTP_HEALTH_CHECK_*` env → `cds.requires.btpHealthCheck` →
 ## Failure behaviour
 
 - The CLI writes actionable messages to stderr and uses exit code 1 for tool
-  failures or configured CI thresholds.
+  failures or configured CI thresholds. CF errors use `friendlyCfError` (log
+  in, resource not found, missing role).
+- `app`/`space` exit 1 on `--fail-on fail` (default) or `--fail-on warn`.
 - A missing `dist/cds-plugin.js` throws a build instruction from `cds-plugin.js`
   instead of silently doing nothing.
 - The dev user switcher and health endpoint fail closed in production.
@@ -137,7 +177,9 @@ Precedence: `BTP_HEALTH_CHECK_*` env → `cds.requires.btpHealthCheck` →
 
 ## Security notes
 
-- The package performs no writes to BTP or Cloud Foundry.
+- The package performs no writes to BTP or Cloud Foundry. Every CF call is a
+  GET through the allow-list in `src/cf/allowlist.ts`; `cf version`,
+  `cf target` config reads and `cf logs --recent` are the only other commands.
 - Probes are read-only, opt-in and use the configured HTTP method (`GET` by
   default).
 - No telemetry, token persistence or credential storage.

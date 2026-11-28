@@ -1,9 +1,17 @@
+export interface CfHealthCheckSnapshot {
+  type?: string;
+  endpoint?: string;
+  timeout?: number;
+  invocationTimeout?: number;
+}
+
 export interface CfProcess {
   type: string;
   instances: number;
   memoryMb: number;
   diskMb: number;
   command?: string;
+  healthCheck?: CfHealthCheckSnapshot;
 }
 
 export interface CfBinding {
@@ -11,6 +19,7 @@ export interface CfBinding {
   type?: string;
   service?: string;
   plan?: string;
+  tags?: string[];
 }
 
 export interface CfDestination {
@@ -30,6 +39,20 @@ export interface CfSnapshot {
   processes: CfProcess[];
   buildpacks?: string[];
   stack?: string;
+  appState?: string;
+  sshEnabled?: boolean;
+  nodeEnv?: string;
+  nodeOptions?: string;
+  healthChecks?: Record<string, CfHealthCheckSnapshot>;
+  envGroups?: {
+    running?: string[];
+    staging?: string[];
+  };
+  nodeVersion?: {
+    major?: number;
+    source?: string;
+    raw?: string;
+  };
   destinations?: CfDestination[];
   metadata?: Record<string, unknown>;
 }

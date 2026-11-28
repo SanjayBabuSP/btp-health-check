@@ -12,6 +12,19 @@ import { compareSnapshots, hasUnexpectedDrift } from './drift/compare';
 import { renderDriftReport } from './drift/render';
 import type { CfDestination, DriftRules } from './drift/types';
 import type { DriftFormat } from './drift/render';
+import { assessApp, assessSpace } from './cf/assess';
+import { CfApiError, createCfClient, friendlyCfError } from './cf/client';
+import type { CfClient } from './cf/client';
+import { loadAppBindings, loadAppDestinations } from './cf/destination';
+import { collectAppEvidence, collectSpaceEvidence } from './cf/evidence';
+import { openFixtureBundle, recordAppBundle } from './cf/record';
+import { renderCfAssessment, failsCfAssessment } from './cf/render';
+import type { CfRenderFormat } from './cf/render';
+import { runPreflight } from './cf/preflight';
+import { readProjectRequirements } from './cf/project';
+import { redactText } from './cf/redact';
+import type { CfAssessmentReport, CfEnvironment, CfTargetInfo } from './cf/types';
+import type { BindingCollection } from './destination/types';
 import { checkI18n, failsOn, parseIssueList } from './i18n/check';
 import { renderI18nReport } from './i18n/render';
 import {
@@ -20,6 +33,7 @@ import {
   renderMemoryAnalysis,
   sampleMemory,
 } from './memory/analyze';
+import { parseMaxOldSpaceSize, recommendMemoryFromPeak } from './memory/cgroup';
 import { startMemoryGuard } from './memory/sampler';
 import { diffModels } from './odata/diff';
 import { loadMetadata, parseMetadataXml } from './odata/metadata';
@@ -42,6 +56,8 @@ interface OdataOptions extends OutputOptions {
 
 interface DestinationOptions extends OutputOptions {
   format?: 'text' | 'json' | 'markdown';
+  app?: string;
+  space?: string;
   source?: string[];
   serviceKey?: string;
   defaultEnv?: string;
@@ -63,10 +79,11 @@ interface MemoryOptions {
   heapSnapshot?: boolean;
   snapshotPath?: string;
   events?: string;
-  logs?: string;
+  logs?: string | boolean;
   appText?: string;
   limit?: string;
   observedRss?: string;
+  space?: string;
 }
 
 interface DriftOptions extends OutputOptions {
@@ -99,6 +116,34 @@ interface ScanOptions {
   baseline?: string;
   failOn?: OdataOptions['failOn'];
   json?: boolean;
+  app?: string;
+  space?: string;
+  from?: string;
+  env?: CfEnvironment;
+}
+
+interface AppOptions extends OutputOptions {
+  format?: CfRenderFormat;
+  failOn?: 'fail' | 'warn';
+  env?: CfEnvironment;
+  project?: string;
+  probe?: boolean;
+  from?: string;
+  space?: string;
+  noLogs?: boolean;
+}
+
+interface SpaceOptions extends OutputOptions {
+  format?: CfRenderFormat;
+  failOn?: 'fail' | 'warn';
+  env?: CfEnvironment;
+  deep?: boolean;
+  space?: string;
+}
+
+interface CfRecordOptions {
+  out?: string;
+  space?: string;
 }
 
 const program = new Command();
@@ -147,6 +192,8 @@ program
   .description('Explain why a BTP destination call fails, check by check.')
   .argument('<name>', 'destination name')
   .option('--source <file>', 'service-key or VCAP_SERVICES JSON file', collect)
+  .option('--app <name>', 'load credentials from a deployed CF app')
+  .option('--space <name>', 'space name when --app is ambiguous')
   .option('--service-key <file>', 'service-key JSON file')
   .option('--default-env <file>', 'default-env.json file')
   .option('--cds-private <file>', '.cdsrc-private.json file')
@@ -168,10 +215,12 @@ program
         ...(options.defaultEnv ? [options.defaultEnv] : []),
         ...(options.cdsPrivate ? [options.cdsPrivate] : []),
       ];
-      const bindings = await loadBindings({
-        sourceFiles: sourceFiles.length > 0 ? sourceFiles : undefined,
-        includeDefaultFiles: sourceFiles.length === 0,
-      });
+      const bindings = options.app
+        ? await loadAppCredentials(options.app, options.space)
+        : await loadBindings({
+            sourceFiles: sourceFiles.length > 0 ? sourceFiles : undefined,
+            includeDefaultFiles: sourceFiles.length === 0,
+          });
       const userToken = options.userToken ? readFlexible(options.userToken) : undefined;
       const destinationJson = options.destinationJson
         ? readFlexible(options.destinationJson)
@@ -195,6 +244,52 @@ program
   });
 
 program
+  .command('app')
+  .description(
+    'Assess a deployed Cloud Foundry app for availability, memory, bindings, routes and runtime risk.'
+  )
+  .argument('<name>', 'Cloud Foundry app name')
+  .option('--format <format>', 'text, json, markdown or sarif', 'text')
+  .option('--fail-on <threshold>', 'fail or warn', 'fail')
+  .option('--env <env>', 'dev, qa or prod', 'dev')
+  .option('--project <dir>', 'project root for mta.yaml/package.json cross-checks')
+  .option('--probe', 'GET each route to check reachability')
+  .option('--from <dir>', 'replay a recorded CF bundle')
+  .option('--space <name>', 'space name to disambiguate the app')
+  .option('--no-logs', 'accepted; app checks use audit events instead of log scraping')
+  .option('--output <file>')
+  .action(async (name: string, options: AppOptions) => {
+    await run(async () => {
+      const report = await runAppAssessment(name, options);
+      emit(renderCfAssessment(report, options.format ?? 'text'), options.output);
+
+      if (failsCfAssessment(report, options.failOn ?? 'fail')) {
+        process.exitCode = 1;
+      }
+    });
+  });
+
+program
+  .command('space')
+  .description('Assess the targeted Cloud Foundry space: apps, services, routes, keys and quota.')
+  .option('--space <name>', 'space name (defaults to the cf target)')
+  .option('--deep', 'run the full app assessment for each app')
+  .option('--format <format>', 'text, json, markdown or sarif', 'text')
+  .option('--fail-on <threshold>', 'fail or warn', 'fail')
+  .option('--env <env>', 'dev, qa or prod', 'dev')
+  .option('--output <file>')
+  .action(async (options: SpaceOptions) => {
+    await run(async () => {
+      const report = await runSpaceAssessment(options);
+      emit(renderCfAssessment(report, options.format ?? 'text'), options.output);
+
+      if (failsCfAssessment(report, options.failOn ?? 'fail')) {
+        process.exitCode = 1;
+      }
+    });
+  });
+
+program
   .command('memory')
   .alias('cf-node-memory-guard')
   .description('Explain exit-137 kills and recommend container and V8 memory settings.')
@@ -208,6 +303,8 @@ program
   .option('--app-text <file>', 'saved cf app output file')
   .option('--events <file>', 'cf events output file')
   .option('--logs <file>', 'cf logs output file')
+  .option('--no-logs', 'skip cf logs --recent for explain/suggest')
+  .option('--space <name>', 'space name for explain/suggest')
   .option('--limit <bytes>', 'container limit in bytes or with K/M/G suffix')
   .option('--observed-rss <mb>', 'observed RSS in MB for suggest')
   .action(async (action: string, app: string | undefined, options: MemoryOptions) => {
@@ -251,8 +348,29 @@ program
       const destinations = options.destinations
         ? readDestinations(options.destinations)
         : undefined;
-      const snapshot = collectCfSnapshot(app, { destinations });
+      const snapshot = await collectCfSnapshot(app, { destinations, onWarning: warnCf });
       emit(`${JSON.stringify(snapshot, null, 2)}\n`, options.out === '-' ? undefined : options.out);
+    });
+  });
+
+const cf = program.command('cf').description('Read-only Cloud Foundry helpers.');
+
+cf.command('record <app>')
+  .description('Record a redacted, offline bundle for `app <name> --from`.')
+  .option('--out <dir>', 'bundle directory')
+  .option('--space <name>', 'space name when the app name is ambiguous')
+  .action(async (app: string, options: CfRecordOptions) => {
+    await run(async () => {
+      const dir = path.resolve(options.out ?? `${app}-cf-bundle`);
+      const result = await recordAppBundle({
+        app,
+        dir,
+        spaceName: options.space,
+        onWarning: warnCf,
+      });
+      process.stdout.write(
+        `Recorded ${result.index.requests.length} read-only response(s) for ${app} in ${dir}\n`
+      );
     });
   });
 
@@ -317,11 +435,17 @@ program
 
 program
   .command('scan')
-  .description('Run local project checks (i18n and optional OData diff).')
+  .description(
+    'Run local project checks (i18n, OData diff) and optional Cloud Foundry assessments.'
+  )
   .argument('[root]', 'project root', '.')
   .option('--metadata <file>', 'current $metadata file')
   .option('--baseline <file>', 'baseline $metadata file')
   .option('--fail-on <threshold>', 'never, breaking, risky or any', 'breaking')
+  .option('--app <name>', 'also assess a deployed Cloud Foundry app')
+  .option('--space <name>', 'also assess a Cloud Foundry space')
+  .option('--from <dir>', 'replay a recorded CF bundle for --app')
+  .option('--env <env>', 'dev, qa or prod', 'dev')
   .option('--json', 'JSON output')
   .action(async (root: string | undefined, options: ScanOptions) => {
     await run(async () => {
@@ -340,8 +464,23 @@ program
         });
       }
 
+      const cfReport = options.app
+        ? await runAppAssessment(options.app, {
+            format: 'json',
+            env: options.env,
+            from: options.from,
+            space: options.space,
+          })
+        : options.space
+          ? await runSpaceAssessment({
+              format: 'json',
+              env: options.env,
+              space: options.space,
+            })
+          : undefined;
+
       if (options.json) {
-        process.stdout.write(`${JSON.stringify({ project, diff }, null, 2)}\n`);
+        process.stdout.write(`${JSON.stringify({ project, diff, cf: cfReport }, null, 2)}\n`);
       } else {
         process.stdout.write(
           `Project scan: ${projectRoot}\nStatus: ${project.status.toUpperCase()}\n\n`
@@ -358,9 +497,13 @@ program
         if (diff) {
           process.stdout.write(`\n${renderDiffReport(diff, 'text')}`);
         }
+
+        if (cfReport) {
+          process.stdout.write(`\n${renderCfAssessment(cfReport, 'text')}`);
+        }
       }
 
-      if (project.status === 'fail') {
+      if (project.status === 'fail' || (cfReport && cfReport.status === 'fail')) {
         process.exitCode = 1;
       }
 
@@ -397,7 +540,8 @@ async function run(action: () => Promise<void>): Promise<void> {
   try {
     await action();
   } catch (error) {
-    process.stderr.write(`btp-health-check: ${errorMessage(error)}\n`);
+    const message = error instanceof CfApiError ? friendlyCfError(error) : errorMessage(error);
+    process.stderr.write(`btp-health-check: ${message}\n`);
     process.exitCode = 1;
   }
 }
@@ -455,34 +599,74 @@ async function runMemory(
     throw new Error(`Unknown memory action "${action}". Use status, watch, explain or suggest.`);
   }
 
-  const appText = options.appText
-    ? readOptional(options.appText)
-    : app
-      ? tryRunner(['app', app])
-      : undefined;
-  const eventsText = options.events
-    ? readOptional(options.events)
-    : app
-      ? tryRunner(['events', app])
-      : undefined;
-  const logs = options.logs ? readOptional(options.logs) : undefined;
+  const appText = options.appText ? readOptional(options.appText) : undefined;
+  const eventsText = options.events ? readOptional(options.events) : undefined;
+  const explicitLogs = typeof options.logs === 'string' ? readOptional(options.logs) : undefined;
+  const skipLogs = options.logs === false;
   const limitBytes = options.limit ? parseBytes(options.limit) : undefined;
-  const analysis = explainCfCrash({
-    appText,
-    eventsText: `${eventsText ?? ''}\n${appText ?? ''}\n${logs ?? ''}`,
-    limitBytes,
-    execArgv: process.execArgv,
-  });
+  const observedRssMb = options.observedRss ? Number(options.observedRss) : undefined;
+  let analysis;
+  const offline = Boolean(appText || eventsText || typeof options.logs === 'string');
 
-  if (options.observedRss) {
-    const observedBytes = Number(options.observedRss) * 1024 ** 2;
-    const recommended = Math.ceil((observedBytes * 1.5) / 1024 ** 2);
-    analysis.recommendation = {
-      ...analysis.recommendation,
-      recommendedMaxOldSpaceMb: Math.max(64, Math.floor(recommended * 0.75)),
-      recommendedContainerMemoryMb: recommended,
-      command: `node --max-old-space-size=${Math.max(64, Math.floor(recommended * 0.75))}`,
-    };
+  if (app && !offline) {
+    const { client, target } = await createCfSession(options.space);
+    const evidence = await collectAppEvidence(client, target, app, {
+      spaceName: options.space,
+    });
+    const web =
+      evidence.processes.find((process) => process.type === 'web') ?? evidence.processes[0];
+    const webDetail = web ? (evidence.processDetails[web.type] ?? web) : undefined;
+    const nodeOptions =
+      evidence.env.variables.NODE_OPTIONS ??
+      evidence.env.runningSelected.NODE_OPTIONS ??
+      evidence.env.stagingSelected.NODE_OPTIONS;
+    const fromCommand = parseMaxOldSpaceSize(webDetail?.command);
+    const heapLimit = fromCommand ?? parseMaxOldSpaceSize(nodeOptions);
+    const logs =
+      explicitLogs ?? (skipLogs ? undefined : redactOptional(tryRunner(['logs', app, '--recent'])));
+    const usage = Object.values(evidence.stats)
+      .flat()
+      .map((entry) => ({
+        state: entry.state,
+        memBytes: entry.memBytes,
+        memQuotaBytes: entry.memQuotaBytes,
+        uptimeSeconds: entry.uptimeSeconds,
+      }));
+
+    analysis = explainCfCrash({
+      appName: app,
+      appText,
+      events: evidence.crashEvents,
+      eventsText,
+      logs,
+      limitBytes: limitBytes ?? (web ? web.memoryInMb * 1024 ** 2 : undefined),
+      heapLimitMb: heapLimit,
+      heapLimitSource:
+        heapLimit === undefined
+          ? undefined
+          : fromCommand !== undefined
+            ? 'process.command'
+            : 'NODE_OPTIONS',
+      processCommand: webDetail?.command,
+      nodeOptions,
+      usage,
+      observedRssMb,
+    });
+  } else {
+    analysis = explainCfCrash({
+      appText,
+      eventsText,
+      logs: explicitLogs,
+      limitBytes,
+      observedRssMb,
+    });
+  }
+
+  if (action === 'suggest') {
+    analysis.recommendation = recommendMemoryFromPeak(
+      analysis.observedPeakRssBytes,
+      analysis.recommendation.currentLimitBytes
+    );
   }
 
   if (options.json) {
@@ -598,6 +782,70 @@ function tryRunner(args: string[]): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+async function createCfSession(
+  spaceName?: string
+): Promise<{ client: CfClient; target: CfTargetInfo }> {
+  const client = createCfClient({ onWarning: warnCf });
+  const preflight = await runPreflight({ client, spaceName, requireTarget: false });
+  return { client, target: preflight.target };
+}
+
+async function loadAppCredentials(app: string, spaceName?: string): Promise<BindingCollection> {
+  const { client, target } = await createCfSession(spaceName);
+  return loadAppBindings(client, target, app, { spaceName, strict: true });
+}
+
+async function runAppAssessment(name: string, options: AppOptions): Promise<CfAssessmentReport> {
+  const environment = parseCfEnvironment(options.env);
+  const project = options.project
+    ? readProjectRequirements(path.resolve(options.project))
+    : undefined;
+
+  if (options.from) {
+    const bundle = openFixtureBundle(path.resolve(options.from));
+    const evidence = await collectAppEvidence(bundle.client, bundle.target, name, {
+      spaceName: options.space,
+    });
+    return assessApp(evidence, { env: environment, project, probe: options.probe });
+  }
+
+  const { client, target } = await createCfSession(options.space);
+  const evidence = await collectAppEvidence(client, target, name, {
+    spaceName: options.space,
+  });
+  evidence.destinations = await loadAppDestinations(client, target, name, {
+    spaceName: options.space,
+  });
+
+  return assessApp(evidence, { env: environment, project, probe: options.probe });
+}
+
+async function runSpaceAssessment(options: SpaceOptions): Promise<CfAssessmentReport> {
+  const { client, target } = await createCfSession(options.space);
+  const evidence = await collectSpaceEvidence(client, target, {
+    spaceName: options.space,
+    deep: options.deep,
+  });
+
+  return assessSpace(evidence, { env: parseCfEnvironment(options.env) });
+}
+
+function warnCf(message: string): void {
+  process.stderr.write(`btp-health-check: warning: ${message}\n`);
+}
+
+function parseCfEnvironment(value: string | undefined): CfEnvironment {
+  if (value === undefined || value === 'dev' || value === 'qa' || value === 'prod') {
+    return value ?? 'dev';
+  }
+
+  throw new Error(`Unknown environment "${value}". Use dev, qa or prod.`);
+}
+
+function redactOptional(value: string | undefined): string | undefined {
+  return value ? redactText(value) : undefined;
 }
 
 function emit(text: string, output: string | undefined): void {
