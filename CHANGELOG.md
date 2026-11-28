@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.0](https://github.com/SanjayBabuSP/btp-health-check/compare/v0.1.0...v0.2.0) (2026-11-28)
+
+
+### Features
+
+* initial btp health-check diagnostic suite ([87c9523](https://github.com/SanjayBabuSP/btp-health-check/commit/87c95237d3d348700a516d45ae65f28acb02b7c4))
+
+## Changelog
+
 All notable changes to this project are documented in this file.
 
 This file is maintained by [release-please](https://github.com/googleapis/release-please)
