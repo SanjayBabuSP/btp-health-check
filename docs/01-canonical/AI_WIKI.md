@@ -298,6 +298,16 @@ Are the Types Wrong.
 - Verified v3 endpoints against the 3.180.0 API docs and the Broadcom
   reference; deployment v3 has `CANCELED`/`SUPERSEDED`, not `FAILED`.
 
+### 2026-11-28 — Release workflow bootstrap
+
+- Enabled the repository setting that lets GitHub Actions create and approve
+  pull requests; release-please can now open its release PR.
+- The canary job checks whether the package exists on npm and skips publishing
+  until the one-time bootstrap is done; the release job fails with an explicit
+  bootstrap instruction instead of a misleading 404. npm trusted publishing
+  requires an existing package, so the first version must be published manually
+  and the trusted publisher configured (see `docs/05-reference/RELEASE.md`).
+
 ### 2026-11-28 — Phase 2: CF assessment layer
 
 - Added `src/cf/`: GET-only allow-list, pagination/error-aware v3 client,

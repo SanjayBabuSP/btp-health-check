@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -15,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       publishable: ${{ steps.check.outputs.publishable }}
+      npm_package_exists: ${{ steps.npm_package.outputs.exists }}
     steps:
       - uses: actions/checkout@v6
       - id: check
@@ -25,11 +27,21 @@ jobs:
             echo "publishable=false" >> "$GITHUB_OUTPUT"
             echo "package.json is private; release jobs are skipped."
           fi
+      - name: Check whether the package exists on npm
+        id: npm_package
+        run: |
+          PACKAGE_NAME=$(node -p "require('./package.json').name")
+          if npm view "$PACKAGE_NAME" version >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::The package is not on npm yet; the first publish must be bootstrapped manually (see docs/05-reference/RELEASE.md)."
+          fi
 
   release-please:
     name: Release pull request
     needs: preflight
-    if: needs.preflight.outputs.publishable == 'true'
+    if: github.event_name != 'workflow_dispatch' && needs.preflight.outputs.publishable == 'true'
     runs-on: ubuntu-latest
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
@@ -43,8 +55,11 @@ jobs:
 
   canary:
     name: Publish canary
-    needs: release-please
-    if: needs.release-please.outputs.release_created != 'true'
+    needs: [release-please, preflight]
+    if: >-
+      github.event_name != 'workflow_dispatch' &&
+      needs.release-please.outputs.release_created != 'true' &&
+      needs.preflight.outputs.npm_package_exists == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -102,7 +117,22 @@ jobs:
       - run: node scripts/check-publishable.mjs
       - run: npm run build
       - run: npm run verify
+      - name: Check whether the package exists on npm
+        id: npm_package
+        run: |
+          PACKAGE_NAME=$(node -p "require('./package.json').name")
+          if npm view "$PACKAGE_NAME" version >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Explain first-publish bootstrap
+        if: steps.npm_package.outputs.exists != 'true'
+        run: |
+          echo "::error::The package is not on npm yet. Publish the first version manually and configure the trusted publisher before merging a release PR. See docs/05-reference/RELEASE.md."
+          exit 1
       - name: Publish to npm
+        if: steps.npm_package.outputs.exists == 'true'
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if echo "$VERSION" | grep -qE "beta|alpha|rc"; then
@@ -112,3 +142,43 @@ jobs:
             echo "Publishing ${VERSION} as latest"
             npm publish --access public --provenance
           fi
+
+  publish-manual:
+    name: Publish current version (manual)
+    needs: preflight
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      needs.preflight.outputs.publishable == 'true' &&
+      needs.preflight.outputs.npm_package_exists == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - name: Update npm for OIDC trusted publishing
+        run: npm install -g npm@latest
+      - run: npm ci
+      - run: node scripts/check-publishable.mjs
+      - run: npm run build
+      - run: npm run verify
+      - name: Publish current version to npm
+        run: npm publish --access public --provenance
+
+  manual-bootstrap-notice:
+    name: Manual npm bootstrap needed
+    needs: preflight
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      needs.preflight.outputs.npm_package_exists != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::notice::The package is not on npm yet. Run 'npm login && npm publish --access public' from a maintainer machine, configure the GitHub Actions trusted publisher on npmjs.com, then re-run this workflow."
