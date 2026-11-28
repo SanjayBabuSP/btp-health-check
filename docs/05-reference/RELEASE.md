@@ -18,6 +18,12 @@ the release job fails with an explicit instruction instead of a misleading 404.
    (manual dispatch) to publish the current version with OIDC and provenance.
    The canary job stays skipped until the package exists.
 
+The workflow intentionally does **not** set `registry-url` in
+`actions/setup-node`. That option writes a dummy `NODE_AUTH_TOKEN` into
+`~/.npmrc`; npm then uses that token instead of OIDC and the publish fails with
+a misleading `404`. Do not add `NODE_AUTH_TOKEN` or `NPM_TOKEN` secrets to the
+publish jobs.
+
 ## Before publishing
 
 - [x] F1–F10 resolved (see the research note and the AI wiki ledger).

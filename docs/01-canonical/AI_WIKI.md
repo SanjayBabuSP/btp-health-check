@@ -211,6 +211,9 @@ loads destination/connectivity/XSUAA credentials from the deployed app through
 ## 5. Build and packaging contract
 
 - TypeScript compiles `src/` to `dist/` with declarations and declaration maps.
+  `module` and `moduleResolution` are `node16`; `package.json` stays
+  `"type": "commonjs"`, so the emitted JavaScript is still CommonJS. This
+  replaces the deprecated `moduleResolution: node` setting before TypeScript 7.
 - `main`/`types` point at `dist/main.js`/`dist/main.d.ts`.
 - `exports` exposes `.`, `./plugin`, `./cds-plugin`, `./cds-plugin.js`, `./cli`
   and `./package.json`. CAP auto-discovery needs `./cds-plugin`.
@@ -298,6 +301,14 @@ Are the Types Wrong.
 - Verified v3 endpoints against the 3.180.0 API docs and the Broadcom
   reference; deployment v3 has `CANCELED`/`SUPERSEDED`, not `FAILED`.
 
+### 2026-11-28 — TypeScript Node16 module resolution
+
+- Migrated `tsconfig.json` from `module: commonjs` + `moduleResolution: node`
+  (node10) to `module: node16` + `moduleResolution: node16`. The package remains
+  CommonJS through `"type": "commonjs"`; build, package verification and the
+  emitted `dist/` are unchanged apart from the resolution mode. This removes
+  the TypeScript 6/7 deprecation warning without `ignoreDeprecations`.
+
 ### 2026-11-28 — Release workflow bootstrap
 
 - Enabled the repository setting that lets GitHub Actions create and approve
@@ -307,6 +318,10 @@ Are the Types Wrong.
   bootstrap instruction instead of a misleading 404. npm trusted publishing
   requires an existing package, so the first version must be published manually
   and the trusted publisher configured (see `docs/05-reference/RELEASE.md`).
+- Removed `registry-url` from `actions/setup-node` in the publish jobs. That
+  option writes a dummy `NODE_AUTH_TOKEN` into `.npmrc`; npm then bypasses OIDC
+  and the publish fails with a misleading 404. Release jobs must stay token-free
+  so npm uses trusted publishing.
 
 ### 2026-11-28 — Phase 2: CF assessment layer
 
