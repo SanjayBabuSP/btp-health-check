@@ -1,6 +1,6 @@
 {
   "name": "btp-health-check",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "All-in-one diagnostics for SAP BTP, CAP and Cloud Foundry: OData contract diff, destination checks, memory guard, environment drift, i18n checks and dev user switching",
   "type": "commonjs",
   "main": "dist/main.js",

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/SanjayBabuSP/btp-health-check/compare/v0.2.0...v0.3.0) (2026-11-28)
+
+
+### Features
+
+* enhance release workflow with npm package existence check and bootstrap instructions ([3cdaae8](https://github.com/SanjayBabuSP/btp-health-check/commit/3cdaae8988e24e460db0d481543fb09302779ef3))
+
 ## [0.2.0](https://github.com/SanjayBabuSP/btp-health-check/compare/v0.1.0...v0.2.0) (2026-11-28)
 
 
