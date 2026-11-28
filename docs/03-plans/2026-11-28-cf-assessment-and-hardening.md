@@ -105,6 +105,8 @@ Shipped:
   structured crash classification (137 container OOM vs 134 V8 heap OOM),
   remote heap evidence instead of CLI `execArgv`, `fields[service_plan]`,
   snapshot runtime fields, README `npx` guidance and Node.js `>=22`.
+- CI matrix is Node 22/24 (Node 20 is EOL and `@cap-js/cds-test` requires
+  Node >=22).
 - `memory suggest` uses the peak from process stats with the documented 30%
   container headroom / 75% old-space rule.
 - Unit tests: 149 passing, including named F3/F4/F5/F8 regressions, client

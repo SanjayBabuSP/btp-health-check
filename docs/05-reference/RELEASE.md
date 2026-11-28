@@ -22,6 +22,8 @@
 - [x] README has a symptom-to-command table, a security section, the
       read-only/allow-list rules and the CF permissions per command.
 - [x] Every check ID links to `docs/05-reference/CF_ASSESSMENT.md#<id>`.
+- [x] The CI matrix tests Node 22 and 24; Node 20 is not tested because the
+      package requires `>=22`.
 - [ ] Publish `0.2.0` with provenance through the existing release-please OIDC
       workflow (maintainer). Use a `feat!:` commit for the Node.js `>=22`
       engine change so release-please records the breaking change in the

@@ -96,7 +96,7 @@ All tools are read-only and redact secrets by default.
    `bootstrap` and `served` listeners.
 2. **CLI** — `dist/cli.js` is exposed under six bin names. Alias detection reads
    the invoked basename and injects the matching subcommand. The CLI never
-   imports `@sap/cds`, so it works in any directory with Node ≥ 20.
+   imports `@sap/cds`, so it works in any directory with Node ≥ 22.
 3. **Library** — `dist/main.js` re-exports pure tools and types. Programmatic
    consumers can use the tools without CAP.
 
@@ -286,7 +286,7 @@ Are the Types Wrong.
 
 - Fixed F1 (bindings use `/v3/service_credential_bindings?app_guids=`), F2
   (error bodies and pagination), F7 (`fields[service_plan]=name`), F9 (snapshot
-  runtime fields), F10 (Node >= 22).
+  runtime fields), F10 (Node >= 22; CI now tests Node 22 and 24 only).
 - Rebuilt memory explanation around structured crash evidence: exit 137 is a
   container OOM, exit 134 / the V8 fatal line is a heap OOM. Removed the CLI's
   `process.execArgv` from the explain path (F4), anchored the only remaining
