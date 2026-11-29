@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.0.0](https://github.com/SanjayBabuSP/btp-health-check/compare/v0.3.1...v1.0.0) (2026-11-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* CLI JSON output is now the schemaVersion 1 Report envelope with findings, summary, evidence and next steps instead of each tool's native report object. Text and Markdown output keep the existing layout; the typed library functions are unchanged.
+
+### Features
+
+* add read-only Cloud Foundry command parity ([70637a9](https://github.com/SanjayBabuSP/btp-health-check/commit/70637a9bac46c63112c88288127045b00e478592))
+* add staging, capacity, local XS and readiness checks ([3048bc7](https://github.com/SanjayBabuSP/btp-health-check/commit/3048bc7c91634ed432802193b7076b61373397e4))
+* add structured logs, timeline and doctor ([5ac9689](https://github.com/SanjayBabuSP/btp-health-check/commit/5ac96899a61f06c64fdfda41e3e4f838ba19471f))
+* emit a versioned report envelope from every command ([81b48ef](https://github.com/SanjayBabuSP/btp-health-check/commit/81b48efc286ade3bd7843279448f5de23ad33d3b))
+
+
+### Bug Fixes
+
+* harden redaction, CF CLI allow-list and exit codes ([ec6b7f2](https://github.com/SanjayBabuSP/btp-health-check/commit/ec6b7f215f34c27d49899723f3e84f408c62fb8e))
+
 ## [0.3.1](https://github.com/SanjayBabuSP/btp-health-check/compare/v0.3.0...v0.3.1) (2026-11-28)
 
 
