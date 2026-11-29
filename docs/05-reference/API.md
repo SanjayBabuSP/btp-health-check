@@ -109,11 +109,11 @@ stable ID and a docs anchor from `docs/05-reference/CF_ASSESSMENT.md`.
 
 ## CF inspector
 
-| Export                        | Type                   | Description                                                                                                                                                                                                                                                                         |
-| ----------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createCfInspector(options?)` | `(...) => CfInspector` | Read-only parity commands over v3 GETs.                                                                                                                                                                                                                                             |
-| `CfInspector`                 | interface              | `target`, `whoami`, `apps`, `app`, `env`, `events`, `logs`, `services`, `service`, `serviceKeys`, `routes`, `tasks`, `builds`, `droplets`, `packages`, `revisions`, `sidecars`, `manifest`, `healthCheck`, `stacks`, `buildpacks`, `securityGroups`, `quota`, `marketplace`, `get`. |
-| `CfInspectorOptions`          | interface              | `runner`, `from`, `space`, `client`, `target`, `accessToken`, `userGuid`, `homeDir`, `env`, `now`, `onWarning`.                                                                                                                                                                     |
+| Export                        | Type                   | Description                                                                                                                                                                                                                                                                                               |
+| ----------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createCfInspector(options?)` | `(...) => CfInspector` | Read-only parity commands over v3 GETs.                                                                                                                                                                                                                                                                   |
+| `CfInspector`                 | interface              | `target`, `whoami`, `apps`, `app`, `env`, `events`, `logs`, `services`, `service`, `serviceKeys`, `routes`, `tasks`, `builds`, `droplets`, `packages`, `revisions`, `sidecars`, `manifest`, `healthCheck`, `stacks`, `buildpacks`, `securityGroups`, `quota`, `marketplace`, `get`, `timeline`, `doctor`. |
+| `CfInspectorOptions`          | interface              | `runner`, `from`, `space`, `client`, `target`, `accessToken`, `userGuid`, `homeDir`, `env`, `now`, `onWarning`.                                                                                                                                                                                           |
 
 Every method returns the v1 `Report` envelope. The inspector is GET-only and
 uses the same allow-list as the client. `getText` was added to `CfClient` for
@@ -187,6 +187,21 @@ Every CLI report command emits the same v1 envelope for `--format json`:
 
 Types: `FindingStatus`, `ReportFinding`, `ReportSummary`, `Report<TData>`,
 `AdapterOptions`, `ReportFormat`. `LLM_MAX_CHARS` is `6000`.
+
+## Logs, timeline and doctor
+
+| Export                                        | Type                            | Description                                         |
+| --------------------------------------------- | ------------------------------- | --------------------------------------------------- |
+| `parseLogLine(line)`, `parseLogLines(text)`   | functions                       | Structured `cf logs --recent` lines, redacted.      |
+| `sourceFamily(source)`                        | `(string) => string`            | `RTR`, `APP/PROC/WEB`, `APP/TASK/<name>`, …         |
+| `LOG_RULES`, `classifyLogs(lines)`            | constants/functions             | Declarative classifier rule table.                  |
+| `classificationToFinding(classification)`     | `(...) => ReportFinding`        | Rule match to finding, with destination delegation. |
+| `parseRtr`, `parseRtrLines`, `analyzeRtr`     | functions                       | Router 5xx, p95 latency and 401/403 analysis.       |
+| `createTimeline(input)`                       | `(...) => TimelineResult`       | Merge audit/build/droplet/task/process/log entries. |
+| `rankRootCauses(findings, timeline, memory?)` | `(...) => RootCauseCandidate[]` | Doctor candidate ranking.                           |
+
+Types: `LogRule`, `LogClassification`, `RtrEntry`, `TimelineEntry`,
+`TimelineInput`, `TimelineResult`, `RootCauseCandidate`.
 
 ## Configuration
 

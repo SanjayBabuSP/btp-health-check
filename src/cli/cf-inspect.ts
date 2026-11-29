@@ -21,6 +21,7 @@ interface InspectOptions {
   source?: string[];
   types?: string;
   limit?: string;
+  since?: string;
 }
 
 /** Registers every read-only `cf` parity command below the `cf` command. */
@@ -186,6 +187,31 @@ export function registerCfInspectCommands(cf: Command): void {
     [],
     (requestPath, options) => createFromOptions(options).get(requireArgument(requestPath))
   );
+
+  add(
+    cf,
+    'timeline <app>',
+    'Merge audit events, builds, droplets, tasks, process starts and logs by time.',
+    [['--since <window>', '6h, 24h or 7d', '24h']],
+    (app, options) =>
+      createFromOptions(options).timeline(requireArgument(app), {
+        sinceHours: parseSince(options.since),
+      })
+  );
+}
+
+/** Registers the top-level `doctor` command. */
+export function registerDoctorCommand(program: Command): void {
+  add(
+    program,
+    'doctor <app>',
+    'One-shot root-cause report: app, logs, events, timeline and memory.',
+    [['--since <window>', '6h, 24h or 7d', '24h']],
+    (app, options) =>
+      createFromOptions(options).doctor(requireArgument(app), {
+        sinceHours: parseSince(options.since),
+      })
+  );
 }
 
 type Handler = (argument: string | undefined, options: InspectOptions) => Promise<Report<unknown>>;
@@ -310,4 +336,18 @@ function requireArgument(value: string | undefined): string {
   }
 
   return value;
+}
+
+function parseSince(value: string | undefined): number {
+  if (value === undefined) {
+    return 24;
+  }
+
+  const match = value.match(/^(\d+)([hd])$/i);
+
+  if (!match?.[1] || !match[2]) {
+    throw new Error(`Unknown time window "${value}". Use 6h, 24h or 7d.`);
+  }
+
+  return Number(match[1]) * (match[2].toLowerCase() === 'd' ? 24 : 1);
 }

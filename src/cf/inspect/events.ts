@@ -3,6 +3,9 @@ import type { CfEventEvidence, CfLogLine, CfRunner } from '../types';
 import type { ReportFinding } from '../../report/types';
 import { redactDeep, truncate } from '../../utils';
 import { redactText } from '../redact';
+import { parseLogLines, looksLikeError } from '../../logs/parse';
+import { classifyLogs, classificationToFinding } from '../../logs/classify';
+import { parseRtrLines, analyzeRtr } from '../../logs/rtr';
 import { finding, readRecord, readString, withinHours } from './util';
 
 /** Collects audit events of every type for an app. */
@@ -136,10 +139,9 @@ export function collectLogs(
 ): CfLogLine[] {
   const text = redactText(runner(['logs', app, '--recent']));
   const sources = new Set((options.sources ?? []).map((source) => source.toUpperCase()));
-  const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
-  const parsed = lines.map(parseLogLine);
+  const parsed = parseLogLines(text);
   const filtered = sources.size
-    ? parsed.filter((line) => sources.has(sourceFamily(line.sourceType).toUpperCase()))
+    ? parsed.filter((line) => matchesSource(line.sourceType, sources))
     : parsed;
 
   if (options.errorsOnly === true) {
@@ -152,104 +154,27 @@ export function collectLogs(
 /** Analyses log lines for OOM, network, auth and log-rate problems. */
 export function analyzeLogs(
   lines: CfLogLine[],
-  options: { app?: string; now?: Date } = {}
+  options: { app?: string; now?: Date; env?: string } = {}
 ): ReportFinding[] {
-  const findings: ReportFinding[] = [];
+  const classifications = classifyLogs(lines);
+  const findings = classifications.map(classificationToFinding);
+  findings.push(...analyzeRtr(parseRtrLines(lines), { env: options.env, now: options.now }));
   const errors = lines.filter((line) => line.stream === 'ERR' || looksLikeError(line.message));
-  const text = lines.map((line) => line.message).join('\n');
-  const evidence = {
-    lines: lines.length,
-    errors: errors.length,
-    lastError: errors.at(-1)?.message ? truncate(errors.at(-1)!.message, 240) : undefined,
-  };
-  const next = [
-    `btp-health-check cf timeline ${options.app ?? '<app>'}`,
-    `btp-health-check cf events ${options.app ?? '<app>'}`,
-  ];
 
-  if (/out of memory|exit status 137|container.*memory/i.test(text)) {
-    findings.push(
-      finding('fail', 'logs.oom-container', 'Container out-of-memory kill', {
-        cause: 'The logs contain a container OOM or exit-137 marker.',
-        fix: 'Run `btp-health-check memory explain <app>` and size the container before the V8 heap.',
-        evidence,
-        next: [`btp-health-check memory explain ${options.app ?? '<app>'}`],
-      })
-    );
-  }
-
-  if (/heap out of memory|allocation failed.*heap|v8::internal/i.test(text)) {
-    findings.push(
-      finding('fail', 'logs.oom-v8', 'V8 heap out of memory', {
-        cause: 'V8 reported a heap out-of-memory failure.',
-        fix: 'Raise --max-old-space-size or find the leak; the container may still have headroom.',
-        evidence,
-        next: [`btp-health-check memory explain ${options.app ?? '<app>'}`],
-      })
-    );
-  }
-
-  if (/econnrefused/i.test(text)) {
-    findings.push(
-      finding('warn', 'logs.econnrefused', 'Connection refused', {
-        cause: 'A TCP connection was refused.',
-        fix: 'Check the destination URL, the backend port and the security groups.',
-        evidence,
-        next: ['btp-health-check cf security-groups', 'btp-health-check destination <name>'],
-      })
-    );
-  }
-
-  if (/enotfound|getaddrinfo/i.test(text)) {
-    findings.push(
-      finding('warn', 'logs.enotfound', 'Host name not found', {
-        cause: 'A host name could not be resolved.',
-        fix: 'Check the URL, DNS and the Cloud Connector virtual host.',
-        evidence,
-        next: ['btp-health-check destination <name>'],
-      })
-    );
-  }
-
-  if (/etimedout|socket hang up/i.test(text)) {
-    findings.push(
-      finding('warn', 'logs.etimedout', 'Network timeout', {
-        cause: 'A network call timed out.',
-        fix: 'Check backend latency and the destination timeout.',
-        evidence,
-        next: ['btp-health-check destination <name>'],
-      })
-    );
-  }
-
-  if (/invalid jwt|jwt expired|invalid signature|invalid_client|401 unauthori[sz]ed/i.test(text)) {
-    findings.push(
-      finding('warn', 'logs.xsuaa-jwt', 'Authentication failure', {
-        cause: 'The logs contain a JWT or 401 authentication failure.',
-        fix: 'Check the XSUAA binding, token audience and the destination authentication type.',
-        evidence,
-        next: ['btp-health-check destination <name>', 'btp-health-check scan .'],
-      })
-    );
-  }
-
-  if (/exceeded log rate limit|log rate limit/i.test(text)) {
-    findings.push(
-      finding('warn', 'logs.log-rate-exceeded', 'Log rate limit exceeded', {
-        cause: 'The app exceeded its log rate limit; log lines were dropped.',
-        fix: 'Reduce noisy logging or raise the log rate limit.',
-        evidence,
-      })
-    );
-  }
-
-  if (errors.length > 0 && findings.length === 0) {
+  if (classifications.length === 0 && errors.length > 0) {
     findings.push(
       finding('warn', 'logs.errors', 'Error lines in recent logs', {
         cause: `${errors.length} error line(s) were found.`,
         fix: 'Read the failing lines before changing memory or instances.',
-        evidence,
-        next,
+        evidence: {
+          lines: lines.length,
+          errors: errors.length,
+          lastError: errors.at(-1)?.message ? truncate(errors.at(-1)!.message, 240) : undefined,
+        },
+        next: [
+          `btp-health-check cf timeline ${options.app ?? '<app>'}`,
+          `btp-health-check cf events ${options.app ?? '<app>'}`,
+        ],
       })
     );
   }
@@ -265,36 +190,7 @@ export function analyzeLogs(
   return findings;
 }
 
-function parseLogLine(line: string): CfLogLine {
-  const match = line.match(/^(\d{4}-\d{2}-\d{2}T\S+)\s+\[([^\]]+)\]\s?(.*)$/);
-  const source = match?.[2] ?? 'UNKNOWN';
-  const message = redactText(match?.[3] ?? line);
-
-  return {
-    timestamp: match?.[1],
-    sourceType: sourceFamily(source),
-    sourceInstance: source.includes('/') ? source.split('/').at(-1) : undefined,
-    stream: looksLikeError(message) ? 'ERR' : 'OUT',
-    message,
-  };
-}
-
-function sourceFamily(source: string): string {
-  const segments = source.split('/');
-
-  if (segments[0] === 'APP' && segments[1] === 'TASK') {
-    return `APP/TASK/${segments[2] ?? 'task'}`;
-  }
-
-  if (segments.length > 1) {
-    return segments.slice(0, -1).join('/');
-  }
-
-  return source;
-}
-
-function looksLikeError(message: string): boolean {
-  return /\b(err|error|exception|fatal|panic|fail(?:ed|ure)?|out of memory|exit status 137)\b/i.test(
-    message
-  );
+function matchesSource(source: string, sources: Set<string>): boolean {
+  const family = source.toUpperCase();
+  return [...sources].some((entry) => family === entry || family.startsWith(`${entry}/`));
 }

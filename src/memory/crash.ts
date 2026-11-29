@@ -1,12 +1,12 @@
 import type { CrashClass, CrashClassification, CrashEventEvidence } from './types';
 import { redactText, truncate } from '../utils';
 
-const V8_HEAP_LINE =
+export const V8_HEAP_LINE =
   /FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory/;
 const V8_HEAP_ANY = /JavaScript heap out of memory|Reached heap limit/i;
-const CONTAINER_137_LINE = /\b(?:Exited with status|exit status)\s+137\b/i;
+export const CONTAINER_137_LINE = /\b(?:Exited with status|exit status)\s+137\b/i;
 const CONTAINER_134_LINE = /\b(?:Exited with status|exit status)\s+134\b/i;
-const EXIT_STATUS_137 = /["']?exit_status["']?\s*[=:]\s*137\b/;
+export const EXIT_STATUS_137 = /["']?exit_status["']?\s*[=:]\s*137\b/;
 const EXIT_STATUS_134 = /["']?exit_status["']?\s*[=:]\s*134\b/;
 const OUT_OF_MEMORY = /\bout of memory\b/i;
 const HEALTH_CHECK = /health.?check|failed to (?:start )?accept(?:ing)? connections/i;

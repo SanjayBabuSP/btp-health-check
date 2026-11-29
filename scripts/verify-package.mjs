@@ -92,6 +92,9 @@ for (const name of [
   'nodeEolInfo',
   'loadAppBindings',
   'createCfInspector',
+  'createTimeline',
+  'classifyLogs',
+  'rankRootCauses',
   'fromCfAssessment',
   'renderSarif',
 ]) {

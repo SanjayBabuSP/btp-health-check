@@ -248,6 +248,23 @@ headroom and more. A 403 becomes a `skip` finding that names the role needed
 instead of failing the whole report. `cf manifest` and `cf env` never print
 secret values.
 
+### Timeline and doctor
+
+`cf timeline <app>` merges audit events, builds, droplets, tasks, process start
+times and classified log lines into one chronological list. `--since 6h|24h|7d`
+selects the window and "change before crash" is highlighted automatically.
+
+`doctor <app>` is the one-shot root-cause report. It runs the app assessment,
+`cf logs` analysis, timeline, memory explanation (only when crash evidence
+exists) and destination discovery (best effort, never a probe). It returns
+ranked `rootCauseCandidates` with confidence and supporting finding IDs, and
+supports `--format llm` for pasting into an AI chat:
+
+```bash
+btp-health-check doctor my-app --format llm
+btp-health-check cf timeline my-app --since 6h
+```
+
 ### CF environment drift
 
 ```bash

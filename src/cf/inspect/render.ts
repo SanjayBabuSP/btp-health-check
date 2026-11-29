@@ -88,6 +88,14 @@ function renderData(command: string, data: unknown): string[] {
     return ['Result (redacted):', '', JSON.stringify(data, null, 2), ''];
   }
 
+  if (command === 'cf timeline' && isRecord(data) && Array.isArray(data.entries)) {
+    return renderRows('cf timeline', data.entries.filter(isRecord));
+  }
+
+  if (command === 'doctor' && isRecord(data)) {
+    return renderDoctor(data);
+  }
+
   if (Array.isArray(data)) {
     return renderRows(command, data.filter(isRecord));
   }
@@ -226,6 +234,44 @@ function renderService(service: Row): string[] {
     `Service keys: ${(Array.isArray(service.serviceKeyNames) ? service.serviceKeyNames : []).join(', ') || 'none'}`,
     '',
   ];
+  return lines;
+}
+
+function renderDoctor(data: Row): string[] {
+  const candidates = Array.isArray(data.rootCauseCandidates)
+    ? data.rootCauseCandidates.filter(isRecord)
+    : [];
+  const timeline = Array.isArray(data.timeline) ? data.timeline.filter(isRecord) : [];
+  const lines = ['Root-cause candidates:'];
+
+  lines.push(
+    ...table(candidates, [
+      ['score', 'score'],
+      ['confidence', 'confidence'],
+      ['id', 'id'],
+      ['title', 'title'],
+    ])
+  );
+
+  if (timeline.length > 0) {
+    lines.push('', 'Timeline:');
+    lines.push(
+      ...table(timeline, [
+        ['at', 'at'],
+        ['source', 'source'],
+        ['kind', 'kind'],
+        ['summary', 'summary'],
+      ])
+    );
+  }
+
+  const memory = isRecord(data.memory) ? data.memory : undefined;
+
+  if (memory && isRecord(memory.verdict)) {
+    lines.push('', `Memory verdict: ${String(memory.verdict.summary ?? 'unknown')}`);
+  }
+
+  lines.push('');
   return lines;
 }
 
@@ -388,6 +434,13 @@ function columnsFor(command: string): Array<[string, string]> | undefined {
         ['running', 'running'],
         ['staging', 'staging'],
         ['rules', 'rulesCount'],
+      ];
+    case 'cf timeline':
+      return [
+        ['at', 'at'],
+        ['source', 'source'],
+        ['kind', 'kind'],
+        ['summary', 'summary'],
       ];
     case 'cf health-check':
       return [

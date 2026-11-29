@@ -344,6 +344,40 @@ v1 report envelope and supports `--format text|json|markdown|sarif|llm`,
 - <a id="cf.marketplace.trial-plan"></a>`cf.marketplace.trial-plan` — only
   trial/lite plans in production.
 - <a id="cf.marketplace.empty"></a>`cf.marketplace.empty` — no offerings.
+- <a id="logs.rtr-5xx"></a>`logs.rtr-5xx` — share of 5xx router responses, top
+  paths and `x_cf_routererror` values.
+- <a id="logs.rtr-slow"></a>`logs.rtr-slow` — p95 router response time above 5s
+  (2s with `--env prod`).
+- <a id="logs.rtr-401-403"></a>`logs.rtr-401-403` — 401/403 burst.
+- <a id="logs.module-not-found"></a>`logs.module-not-found` — a required module
+  is missing from the deployment.
+- <a id="logs.port-binding"></a>`logs.port-binding` — port binding or health
+  check failure.
+- <a id="logs.tls"></a>`logs.tls` — TLS certificate validation failure.
+- <a id="logs.hana-auth"></a>`logs.hana-auth` — HANA authentication failure.
+- <a id="logs.hana-privilege"></a>`logs.hana-privilege` — HANA privilege error
+  (SQL error 258).
+- <a id="logs.hana-unreachable"></a>`logs.hana-unreachable` — HANA instance
+  unreachable.
+- <a id="logs.cap-no-service"></a>`logs.cap-no-service` — CAP service definition
+  missing.
+- <a id="logs.cap-db-missing"></a>`logs.cap-db-missing` — table missing; deploy
+  not run or wrong schema.
+- <a id="logs.csrf"></a>`logs.csrf` — CSRF token validation failed.
+- <a id="logs.destination"></a>`logs.destination` — destination/backend failure,
+  delegated to the destination knowledge base.
+- <a id="logs.unhandled-rejection"></a>`logs.unhandled-rejection` — unhandled
+  promise rejection or uncaught exception.
+- <a id="cf.timeline.crashes"></a>`cf.timeline.crashes` — crashes in the
+  selected timeline window.
+- <a id="cf.timeline.change-before-crash"></a>`cf.timeline.change-before-crash` —
+  a change within 30 minutes before the latest crash.
+- <a id="cf.timeline.empty"></a>`cf.timeline.empty` — no timeline entries.
+- <a id="doctor.root-cause"></a>`doctor.root-cause` — the top ranked root-cause
+  candidate.
+- <a id="doctor.destinations"></a>`doctor.destinations` — destinations visible to
+  the app, or a skip when binding details are unreadable.
+
 - <a id="cf.get.result"></a>`cf.get.result` — raw allow-listed GET result.
 
 ## Permissions

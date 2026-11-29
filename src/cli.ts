@@ -13,7 +13,7 @@ import { renderDriftReport } from './drift/render';
 import type { CfDestination, DriftRules } from './drift/types';
 import type { DriftFormat } from './drift/render';
 import { assertAllowedCliArgs } from './cf/allowlist';
-import { registerCfInspectCommands } from './cli/cf-inspect';
+import { registerCfInspectCommands, registerDoctorCommand } from './cli/cf-inspect';
 import { assessApp, assessSpace } from './cf/assess';
 import { CfApiError, createCfClient, friendlyCfError } from './cf/client';
 import type { CfClient } from './cf/client';
@@ -459,6 +459,8 @@ program
 const cf = program.command('cf').description('Read-only Cloud Foundry helpers.');
 
 registerCfInspectCommands(cf);
+
+registerDoctorCommand(program);
 
 cf.command('record <app>')
   .description('Record a redacted, offline bundle for `app <name> --from`.')

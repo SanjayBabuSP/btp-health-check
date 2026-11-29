@@ -539,6 +539,8 @@ describe('CF inspector', () => {
       cf.quota(),
       cf.marketplace('destination'),
       cf.get('/v3/info'),
+      cf.timeline('demo'),
+      cf.doctor('demo'),
     ]);
 
     for (const report of reports) {
@@ -605,6 +607,19 @@ describe('CF inspector', () => {
     expect(ids(stacks)).toContain('cf.stacks.deprecated');
     expect(ids(buildpacks)).toContain('cf.buildpacks.disabled');
     expect(ids(groups)).toContain('cf.security-groups.private-egress');
+  });
+
+  it('builds a timeline and a ranked doctor report', async () => {
+    const cf = inspector();
+    const timeline = await cf.timeline('demo');
+    const doctor = await cf.doctor('demo');
+    const at = (timeline.data?.entries ?? []).map((entry) => entry.at);
+
+    expect(at).toEqual([...at].sort());
+    expect(ids(timeline)).toContain('cf.timeline.change-before-crash');
+    expect(ids(doctor)).toContain('doctor.root-cause');
+    expect(doctor.data?.rootCauseCandidates[0]?.id).toBeTruthy();
+    expect(doctor.data?.memory?.verdict?.class).toBe('container-oom');
   });
 
   it('maps permission failures to skip findings', async () => {
@@ -716,6 +731,8 @@ describe('CF inspector', () => {
       cf.quota(),
       cf.marketplace('destination'),
       cf.get('/v3/info'),
+      cf.timeline('demo'),
+      cf.doctor('demo'),
     ]);
 
     for (const report of reports) {

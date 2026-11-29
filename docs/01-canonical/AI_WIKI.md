@@ -155,6 +155,17 @@ explicitly true.
   health checks, app state, SSH, `NODE_ENV`/`NODE_OPTIONS`, env-group names,
   Node major, buildpacks/stack and destinations. Expected differences are
   declared as path globs. `collectCfSnapshot` is async because pagination.
+- **Logs, timeline and doctor** — `src/logs/parse.ts` turns
+  `cf logs --recent` into `{timestamp, sourceType, sourceInstance, stream,
+message}`; `src/logs/classify.ts` is a declarative rule table (OOM, module,
+  port, network, TLS, HANA, XSUAA, CAP DB/service, CSRF, destination,
+  unhandled rejection, log rate); `src/logs/rtr.ts` analyses router 5xx, p95
+  latency and 401/403 bursts. `src/cf/timeline.ts` merges audit events, builds,
+  droplets, tasks, process start times and logs into a stable chronological
+  list with a change-before-crash finding. `src/cf/doctor.ts` ranks fail/warn
+  findings by severity, recency, confidence, crash correlation and the memory
+  verdict. `doctor` never probes a destination and only runs memory explain
+  when crash evidence exists.
 - **CF inspector** — `src/cf/inspect/` mirrors the read-only `cf` debugging
   commands. `createCfInspector` accepts a live runner, a recorded bundle or an
   injected client/target (tests). Every collector is a pure read over the
@@ -349,6 +360,21 @@ npm run check:package
 Are the Types Wrong.
 
 ## 9. Change ledger
+
+### 2026-11-29 — Phase 3: structured logs, timeline and doctor
+
+- Added `src/logs/parse.ts` (all source types, unparseable lines preserved,
+  redacted), `src/logs/rtr.ts` (5xx, p95 latency, 401/403 bursts) and
+  `src/logs/classify.ts` (declarative rules with cause/fix/next and destination
+  knowledge delegation).
+- Refactored `cf logs` to use the parser and classifier; added
+  `cf timeline <app> --since` and top-level `doctor <app>`.
+- `doctor` merges the app assessment, logs, events, timeline, builds, tasks,
+  droplets and optional memory analysis, returns ranked
+  `rootCauseCandidates`, never probes a destination and supports `--format llm`.
+- Regression tests: `test/unit/logs.test.ts` (parser, RTR, every rule,
+  timeline, ranking), plus timeline/doctor coverage in
+  `test/unit/cf-inspect.test.ts`.
 
 ### 2026-11-29 — Phase 2: read-only CF command parity
 

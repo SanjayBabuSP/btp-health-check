@@ -3,7 +3,15 @@ import { cfCliRunner, createCfClient, type CfClient } from '../client';
 import { createFixtureRunner } from '../fixtures';
 import { readCfConfig, runPreflight } from '../preflight';
 import { openFixtureBundle } from '../record';
-import { resolveApp } from '../evidence';
+import { collectAppEvidence, resolveApp } from '../evidence';
+import { assessApp } from '../assess';
+import { loadAppDestinations } from '../destination';
+import { fromCfAssessment, fromMemoryAnalysis } from '../../report/adapters';
+import { explainCfCrash } from '../../memory/analyze';
+import { parseMaxOldSpaceSize } from '../../memory/cgroup';
+import type { MemoryAnalysis } from '../../memory/types';
+import { createTimeline, type TimelineEntry } from '../timeline';
+import { rankRootCauses, type RootCauseCandidate } from '../doctor';
 import type { CfEnvironment, CfRunner, CfTargetInfo } from '../types';
 import type { FixtureIndex } from '../fixtures';
 import type { Report, ReportFinding } from '../../report/types';
@@ -68,7 +76,7 @@ import type {
   CfStackEvidence,
   CfTaskEvidence,
 } from '../types';
-import { buildInspectReport, isPermissionError, permissionFinding } from './util';
+import { buildInspectReport, finding, isPermissionError, permissionFinding } from './util';
 
 /** Options for the read-only CF inspector. */
 export interface CfInspectorOptions {
@@ -120,6 +128,20 @@ export interface CfInspector {
   quota(): Promise<Report<CfQuotaSummary>>;
   marketplace(offering?: string): Promise<Report<CfMarketplaceOffering[]>>;
   get(path: string): Promise<Report<unknown>>;
+  timeline(
+    name: string,
+    opts?: { sinceHours?: number }
+  ): Promise<Report<{ entries: TimelineEntry[]; sinceHours: number }>>;
+  doctor(
+    name: string,
+    opts?: { sinceHours?: number }
+  ): Promise<
+    Report<{
+      rootCauseCandidates: RootCauseCandidate[];
+      timeline: TimelineEntry[];
+      memory?: MemoryAnalysis;
+    }>
+  >;
 }
 
 /** Creates a read-only CF inspector (live CLI, recorded bundle or injected client). */
@@ -281,7 +303,7 @@ export function createCfInspector(options: CfInspectorOptions = {}): CfInspector
           subject: name,
           target: activeTarget,
           data,
-          findings: analyzeLogs(data, { app: name, now: options.now }),
+          findings: analyzeLogs(data, { app: name, now: options.now, env: environment }),
         });
       } catch (error) {
         return buildInspectReport({
@@ -419,7 +441,239 @@ export function createCfInspector(options: CfInspectorOptions = {}): CfInspector
         const data = await collectGet(activeClient, requestPath);
         return { data, findings: analyzeGet(requestPath, data) };
       }),
+    timeline: (name, opts) =>
+      command('cf timeline', name, async (activeClient, activeTarget) => {
+        const data = await buildTimeline(
+          activeClient,
+          activeTarget,
+          name,
+          runner,
+          options,
+          opts?.sinceHours
+        );
+        return { data, findings: data.findings };
+      }),
+    doctor: (name, opts) =>
+      command('doctor', name, async (activeClient, activeTarget) => {
+        const result = await buildDoctor(
+          activeClient,
+          activeTarget,
+          name,
+          runner,
+          options,
+          environment,
+          opts?.sinceHours
+        );
+        return result;
+      }),
   };
+}
+
+async function buildTimeline(
+  client: CfClient,
+  target: CfTargetInfo,
+  name: string,
+  runner: CfRunner,
+  options: CfInspectorOptions,
+  sinceHours = 24
+): Promise<{ entries: TimelineEntry[]; sinceHours: number; findings: ReportFinding[] }> {
+  const guid = (await resolveApp(client, target, name, options.space)).guid;
+  const [evidence, events, builds, droplets, tasks] = await Promise.all([
+    collectAppEvidence(client, target, name, { spaceName: options.space }),
+    collectEvents(client, guid),
+    collectBuilds(client, guid),
+    collectDroplets(client, guid),
+    collectTasks(client, guid),
+  ]);
+  let logs: CfLogLine[] = [];
+
+  try {
+    logs = collectLogs(runner, name);
+  } catch {
+    logs = [];
+  }
+
+  const timeline = createTimeline({
+    sinceHours,
+    events,
+    builds,
+    droplets,
+    tasks,
+    deployment: evidence.deployment,
+    processes: Object.values(evidence.stats).flat(),
+    logs,
+  });
+
+  return { entries: timeline.entries, sinceHours, findings: timeline.findings };
+}
+
+async function buildDoctor(
+  client: CfClient,
+  target: CfTargetInfo,
+  name: string,
+  runner: CfRunner,
+  options: CfInspectorOptions,
+  environment: CfEnvironment,
+  sinceHours = 24
+): Promise<{
+  data: {
+    rootCauseCandidates: RootCauseCandidate[];
+    timeline: TimelineEntry[];
+    memory?: MemoryAnalysis;
+  };
+  findings: ReportFinding[];
+}> {
+  const guid = (await resolveApp(client, target, name, options.space)).guid;
+  const evidence = await collectAppEvidence(client, target, name, { spaceName: options.space });
+  const [appReport, events, builds, droplets, tasks] = await Promise.all([
+    assessApp(evidence, { env: environment, now: options.now }),
+    collectEvents(client, guid),
+    collectBuilds(client, guid),
+    collectDroplets(client, guid),
+    collectTasks(client, guid),
+  ]);
+  let logs: CfLogLine[] = [];
+
+  try {
+    logs = collectLogs(runner, name);
+  } catch {
+    logs = [];
+  }
+
+  const timeline = createTimeline({
+    now: options.now,
+    sinceHours,
+    events,
+    builds,
+    droplets,
+    tasks,
+    deployment: evidence.deployment,
+    processes: Object.values(evidence.stats).flat(),
+    logs,
+  });
+  const web = evidence.processes.find((process) => process.type === 'web') ?? evidence.processes[0];
+  const webDetail = web ? (evidence.processDetails[web.type] ?? web) : undefined;
+  const nodeOptions =
+    evidence.env.variables.NODE_OPTIONS ??
+    evidence.env.runningSelected.NODE_OPTIONS ??
+    evidence.env.stagingSelected.NODE_OPTIONS;
+  const fromCommand = parseMaxOldSpaceSize(webDetail?.command);
+  const heapLimit = fromCommand ?? parseMaxOldSpaceSize(nodeOptions);
+  const logFindings = analyzeLogs(logs, { app: name, now: options.now, env: environment });
+  const hasCrashEvidence =
+    evidence.crashEvents.length > 0 || logFindings.some((finding) => /oom|crash/i.test(finding.id));
+  const memory = hasCrashEvidence
+    ? explainCfCrash({
+        appName: name,
+        events: evidence.crashEvents,
+        logs: logs.map((line) => line.message).join('\n'),
+        limitBytes: web ? web.memoryInMb * 1024 ** 2 : undefined,
+        heapLimitMb: heapLimit,
+        heapLimitSource:
+          heapLimit === undefined
+            ? undefined
+            : fromCommand !== undefined
+              ? 'process.command'
+              : 'NODE_OPTIONS',
+        processCommand: webDetail?.command,
+        nodeOptions,
+        usage: Object.values(evidence.stats)
+          .flat()
+          .map((entry) => ({
+            state: entry.state,
+            memBytes: entry.memBytes,
+            memQuotaBytes: entry.memQuotaBytes,
+            uptimeSeconds: entry.uptimeSeconds,
+          })),
+        now: options.now,
+      })
+    : undefined;
+  const destinationFindings: ReportFinding[] = [];
+
+  try {
+    const destinations = await loadAppDestinations(client, target, name, {
+      spaceName: options.space,
+    });
+
+    if (destinations && destinations.length > 0) {
+      destinationFindings.push(
+        finding('info', 'doctor.destinations', 'Destinations used by the app', {
+          cause: `${destinations.length} destination(s) are visible to the app.`,
+          evidence: {
+            destinations: destinations.map((destination) => ({
+              name: destination.name,
+              proxyType: destination.proxyType,
+            })),
+          },
+          next: ['btp-health-check destination <name> --app <app> --all'],
+        })
+      );
+    }
+  } catch {
+    destinationFindings.push(
+      finding('skip', 'doctor.destinations', 'Destination details are not readable', {
+        cause: 'Destination binding details require a SpaceDeveloper.',
+        requires: 'SpaceDeveloper',
+      })
+    );
+  }
+
+  const findings = dedupeFindings([
+    ...fromCfAssessment(appReport).findings,
+    ...logFindings,
+    ...analyzeEvents(events, { now: options.now }),
+    ...timeline.findings,
+    ...analyzeBuilds(builds),
+    ...analyzeTasks(tasks),
+    ...analyzeDroplets(droplets),
+    ...(memory ? fromMemoryAnalysis(memory).findings : []),
+    ...destinationFindings,
+  ]);
+  const candidates = rankRootCauses(findings, timeline.entries, memory);
+  const top = candidates[0];
+
+  if (top) {
+    findings.unshift(
+      finding(
+        top.score >= 100 ? 'fail' : 'warn',
+        'doctor.root-cause',
+        `Most likely: ${top.title}`,
+        {
+          cause: top.cause,
+          fix: top.fix,
+          confidence: top.confidence,
+          evidence: {
+            id: top.id,
+            score: top.score,
+            findingIds: top.findingIds,
+          },
+          next: ['btp-health-check doctor <app> --format llm'],
+        }
+      )
+    );
+  }
+
+  return {
+    data: {
+      rootCauseCandidates: candidates.slice(0, 5),
+      timeline: timeline.entries.slice(-100),
+      memory,
+    },
+    findings,
+  };
+}
+
+function dedupeFindings(findings: ReportFinding[]): ReportFinding[] {
+  const seen = new Set<string>();
+
+  return findings.filter((finding) => {
+    if (seen.has(finding.id)) {
+      return false;
+    }
+
+    seen.add(finding.id);
+    return true;
+  });
 }
 
 export type {

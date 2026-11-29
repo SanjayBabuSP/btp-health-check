@@ -119,6 +119,15 @@ export { checkIds, failsCfAssessment, renderCfAssessment } from './cf/render';
 export type { CfRenderFormat } from './cf/render';
 export { openFixtureBundle, recordAppBundle } from './cf/record';
 export { loadAppBindings, loadAppDestinations } from './cf/destination';
+export { classifyLogs, classificationToFinding, LOG_RULES } from './logs/classify';
+export type { LogClassification, LogRule } from './logs/classify';
+export { parseLogLine, parseLogLines, sourceFamily } from './logs/parse';
+export { analyzeRtr, parseRtr, parseRtrLines } from './logs/rtr';
+export type { RtrEntry } from './logs/rtr';
+export { createTimeline } from './cf/timeline';
+export type { TimelineEntry, TimelineInput, TimelineResult } from './cf/timeline';
+export { rankRootCauses } from './cf/doctor';
+export type { RootCauseCandidate } from './cf/doctor';
 export { createCfInspector } from './cf/inspect';
 export type { CfInspector, CfInspectorOptions } from './cf/inspect';
 
