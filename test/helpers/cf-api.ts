@@ -180,6 +180,62 @@ export function appApiResponses(): Map<string, unknown> {
         ],
       },
     ],
+    [
+      `curl /v3/apps/${APP_GUID}/tasks?order_by=-created_at&per_page=100`,
+      {
+        resources: [
+          {
+            guid: 'task-guid',
+            name: 'db-deployer',
+            state: 'FAILED',
+            command: 'cds deploy',
+            result: { failure_reason: 'SQL error 258' },
+          },
+        ],
+      },
+    ],
+    [
+      `curl /v3/builds?app_guids=${APP_GUID}&order_by=-created_at&per_page=20`,
+      { resources: [{ guid: 'build-guid', state: 'STAGED', error: null }] },
+    ],
+    [
+      `curl /v3/apps/${APP_GUID}/packages?order_by=-created_at`,
+      { resources: [{ guid: 'pkg-guid', state: 'READY', type: 'bits' }] },
+    ],
+    [
+      `curl /v3/apps/${APP_GUID}/droplets?order_by=-created_at`,
+      {
+        resources: [
+          { guid: 'droplet-guid', stack: 'cflinuxfs4', buildpacks: [{ name: 'nodejs_buildpack' }] },
+        ],
+      },
+    ],
+    [
+      `curl /v3/apps/${APP_GUID}/revisions?per_page=100`,
+      { resources: [{ guid: 'rev-guid', version: 1 }] },
+    ],
+    [`curl /v3/apps/${APP_GUID}/revisions/deployed`, { guid: 'rev-guid', version: 1 }],
+    [
+      `curl /v3/apps/${APP_GUID}/sidecars`,
+      { resources: [{ name: 'agent', memory_in_mb: 64, process_types: ['web'] }] },
+    ],
+    [
+      `curl /v3/audit_events?target_guids=${APP_GUID}&order_by=-created_at&per_page=100`,
+      {
+        resources: [
+          {
+            guid: 'event-guid',
+            type: 'audit.app.update',
+            created_at: '2026-01-01T00:00:00Z',
+            data: { password: 'secret' },
+          },
+        ],
+      },
+    ],
+    [
+      'logs demo --recent',
+      '2026-01-01T00:00:00Z [APP/PROC/WEB/0] Authorization: Bearer opaqueTOKENvalue123',
+    ],
     ['curl /v3/environment_variable_groups/running', { name: 'running', var: { GLOBAL: 'x' } }],
     ['curl /v3/environment_variable_groups/staging', { name: 'staging', var: { STAGE: 'y' } }],
   ]);

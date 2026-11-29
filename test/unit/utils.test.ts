@@ -74,6 +74,9 @@ describe('utils', () => {
     expect(redactText('api-key=abc123opaqueKEY')).toBe('api-key: ‹redacted›');
     expect(redactText('Basic authentication failed')).toBe('Basic authentication failed');
     expect(redactText('Bearer ‹redacted›')).toBe('Bearer ‹redacted›');
+    expect(redactText('agent --token abc123opaque --password=pw')).toBe(
+      'agent --token ‹redacted› --password=‹redacted›'
+    );
   });
 
   it('matches hyphenated, sas, pwd and key-suffix secret names', () => {

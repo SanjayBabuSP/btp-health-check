@@ -125,6 +125,35 @@ describe('CF v3 client', () => {
     expect(isAllowedPath('/v3/apps/abc/service_bindings')).toBe(false);
   });
 
+  it('allows the Phase 2 GET resources and rejects traversal', () => {
+    for (const path of [
+      '/v3/roles?per_page=10',
+      '/v3/tasks?app_guids=abc',
+      '/v3/apps/abc/tasks',
+      '/v3/builds?app_guids=abc',
+      '/v3/apps/abc/packages',
+      '/v3/apps/abc/droplets',
+      '/v3/apps/abc/revisions',
+      '/v3/apps/abc/revisions/deployed',
+      '/v3/apps/abc/sidecars',
+      '/v3/apps/abc/manifest',
+      '/v3/stacks',
+      '/v3/buildpacks',
+      '/v3/spaces/abc/running_security_groups',
+      '/v3/spaces/abc/staging_security_groups',
+      '/v3/service_offerings',
+      '/v3/service_offerings/abc',
+      '/v3/service_plans',
+    ]) {
+      expect(isAllowedPath(path)).toBe(true);
+    }
+
+    expect(() => normalizeAllowedPath('/v3/apps/abc/tasks/../restart')).toThrow(/traversal/);
+    expect(() => normalizeAllowedPath('/v3/roles/../apps')).toThrow(/traversal/);
+    expect(() => normalizeAllowedPath('/v3/apps/abc/manifest/../../restart')).toThrow(/traversal/);
+    expect(isAllowedPath('/v3/apps/abc/builds')).toBe(false);
+  });
+
   it('reads the error shape defensively', () => {
     expect(
       readCfError({ code: 10001, title: 'UnknownError', detail: 'x' }, '/v3/info')

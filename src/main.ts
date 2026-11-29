@@ -119,6 +119,9 @@ export { checkIds, failsCfAssessment, renderCfAssessment } from './cf/render';
 export type { CfRenderFormat } from './cf/render';
 export { openFixtureBundle, recordAppBundle } from './cf/record';
 export { loadAppBindings, loadAppDestinations } from './cf/destination';
+export { createCfInspector } from './cf/inspect';
+export type { CfInspector, CfInspectorOptions } from './cf/inspect';
+
 export type { AppDestinationOptions } from './cf/destination';
 export { detectNodeMajor, NODE_EOL_CHECKED_AT, NODE_EOL_SOURCE, nodeEolInfo } from './cf/node-eol';
 export type { NodeEolInfo, NodeEolRelease } from './cf/node-eol';

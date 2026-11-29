@@ -91,6 +91,9 @@ for (const name of [
   'openFixtureBundle',
   'nodeEolInfo',
   'loadAppBindings',
+  'createCfInspector',
+  'fromCfAssessment',
+  'renderSarif',
 ]) {
   if (!(name in api)) {
     problems.push(`dist/main.js does not export ${name}`);

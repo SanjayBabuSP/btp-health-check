@@ -39,6 +39,7 @@ export class CfApiError extends Error {
 /** The read-only, pagination-aware v3 client. */
 export interface CfClient {
   get<T = unknown>(path: string): Promise<T>;
+  getText(path: string): Promise<string>;
   list<T = unknown>(path: string, options?: { max?: number }): Promise<T[]>;
   listWithIncluded<T = unknown>(path: string, options?: { max?: number }): Promise<CfListResult<T>>;
 }
@@ -60,7 +61,7 @@ export function createCfClient(options: CfClientOptions = {}): CfClient {
   const maxResources = options.maxResources ?? 2000;
   const warn = options.onWarning ?? (() => undefined);
 
-  const request = async (path: string): Promise<Record<string, unknown>> => {
+  const requestText = async (path: string): Promise<{ normalized: string; text: string }> => {
     const normalized = normalizeAllowedPath(path);
     let text: string;
 
@@ -74,6 +75,11 @@ export function createCfClient(options: CfClientOptions = {}): CfClient {
       });
     }
 
+    return { normalized, text };
+  };
+
+  const request = async (path: string): Promise<Record<string, unknown>> => {
+    const { normalized, text } = await requestText(path);
     let parsed: unknown;
 
     try {
@@ -173,6 +179,27 @@ export function createCfClient(options: CfClientOptions = {}): CfClient {
 
   return {
     get: async <T>(path: string): Promise<T> => (await request(path)) as T,
+    getText: async (path: string): Promise<string> => {
+      const { normalized, text } = await requestText(path);
+
+      try {
+        const parsed: unknown = JSON.parse(text);
+
+        if (isRecord(parsed)) {
+          const apiError = readCfError(parsed, normalized);
+
+          if (apiError) {
+            throw apiError;
+          }
+        }
+      } catch (error) {
+        if (error instanceof CfApiError) {
+          throw error;
+        }
+      }
+
+      return redactText(text);
+    },
     list: async <T>(path: string, listOptions?: { max?: number }): Promise<T[]> =>
       (await listWithIncluded<T>(path, listOptions)).resources,
     listWithIncluded,

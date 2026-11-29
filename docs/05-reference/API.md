@@ -82,30 +82,42 @@ deployed app's evidence instead. `MemoryAnalysis` now includes `verdict`,
 
 ## Cloud Foundry client and assessment
 
-| Export                                                                       | Type                                       | Description                                       |
-| ---------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------- |
-| `createCfClient(options?)`                                                   | `(...) => CfClient`                        | GET-only client with pagination and error bodies. |
-| `CfApiError`, `friendlyCfError(error)`                                       | class/function                             | Typed CF failure and next action.                 |
-| `normalizeAllowedPath(path)`, `isAllowedPath(path)`, `allowedPathPatterns()` | functions                                  | GET-only path guard.                              |
-| `assertAllowedCliArgs(args)`, `assertValidResourceName(name)`                | functions                                  | Non-curl CLI and resource-name guard.             |
-| `createFixtureRunner(dir)`, `createRecordingRunner(options)`                 | functions                                  | Offline replay and redacted recording.            |
-| `runPreflight(options)`                                                      | `(...) => Promise<CfPreflightResult>`      | CLI v8 gate, target and token expiry.             |
-| `readCfConfig`, `parseCfVersion`, `decodeTokenExpiry`                        | functions                                  | Config/token helpers.                             |
-| `collectAppEvidence(client, target, name)`                                   | `(...) => Promise<CfAppEvidence>`          | All app evidence through v3.                      |
-| `collectSpaceEvidence(client, target, options?)`                             | `(...) => Promise<CfSpaceEvidence>`        | Space evidence and optional deep app evidence.    |
-| `assessApp(evidence, options?)`                                              | `(...) => Promise<CfAssessmentReport>`     | App checks.                                       |
-| `assessSpace(evidence, options?)`                                            | `(...) => Promise<CfAssessmentReport>`     | Space checks.                                     |
-| `renderCfAssessment(report, format?)`                                        | `(...) => string`                          | `text`, `json`, `markdown`, `sarif`.              |
-| `failsCfAssessment(report, failOn?)`                                         | `(...) => boolean`                         | CI decision.                                      |
-| `recordAppBundle(options)`                                                   | `(...) => Promise<...>`                    | `cf record` implementation.                       |
-| `openFixtureBundle(dir)`                                                     | `(...) => { client, target, index }`       | `--from` implementation.                          |
-| `loadAppBindings(client, target, app)`                                       | `(...) => Promise<BindingCollection>`      | `destination --app` credentials.                  |
-| `loadAppDestinations(client, target, app)`                                   | `(...) => Promise<CfDestinationSummary[]>` | Best-effort destination proxy check.              |
-| `nodeEolInfo`, `detectNodeMajor`                                             | functions                                  | Node.js EOL table and detection.                  |
-| `readProjectRequirements(root)`                                              | `(...) => CfProjectRequirements`           | `mta.yaml` and `package.json` cross-check.        |
+| Export                                                                       | Type                                       | Description                                                           |
+| ---------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------- |
+| `createCfClient(options?)`                                                   | `(...) => CfClient`                        | GET-only client with pagination, error bodies and redacted `getText`. |
+| `CfApiError`, `friendlyCfError(error)`                                       | class/function                             | Typed CF failure and next action.                                     |
+| `normalizeAllowedPath(path)`, `isAllowedPath(path)`, `allowedPathPatterns()` | functions                                  | GET-only path guard.                                                  |
+| `assertAllowedCliArgs(args)`, `assertValidResourceName(name)`                | functions                                  | Non-curl CLI and resource-name guard.                                 |
+| `createFixtureRunner(dir)`, `createRecordingRunner(options)`                 | functions                                  | Offline replay and redacted recording.                                |
+| `runPreflight(options)`                                                      | `(...) => Promise<CfPreflightResult>`      | CLI v8 gate, target and token expiry.                                 |
+| `readCfConfig`, `parseCfVersion`, `decodeTokenExpiry`                        | functions                                  | Config/token helpers.                                                 |
+| `collectAppEvidence(client, target, name)`                                   | `(...) => Promise<CfAppEvidence>`          | All app evidence through v3.                                          |
+| `collectSpaceEvidence(client, target, options?)`                             | `(...) => Promise<CfSpaceEvidence>`        | Space evidence and optional deep app evidence.                        |
+| `assessApp(evidence, options?)`                                              | `(...) => Promise<CfAssessmentReport>`     | App checks.                                                           |
+| `assessSpace(evidence, options?)`                                            | `(...) => Promise<CfAssessmentReport>`     | Space checks.                                                         |
+| `renderCfAssessment(report, format?)`                                        | `(...) => string`                          | `text`, `json`, `markdown`, `sarif`.                                  |
+| `failsCfAssessment(report, failOn?)`                                         | `(...) => boolean`                         | CI decision.                                                          |
+| `recordAppBundle(options)`                                                   | `(...) => Promise<...>`                    | `cf record` implementation.                                           |
+| `openFixtureBundle(dir)`                                                     | `(...) => { client, target, index }`       | `--from` implementation.                                              |
+| `loadAppBindings(client, target, app)`                                       | `(...) => Promise<BindingCollection>`      | `destination --app` credentials.                                      |
+| `loadAppDestinations(client, target, app)`                                   | `(...) => Promise<CfDestinationSummary[]>` | Best-effort destination proxy check.                                  |
+| `nodeEolInfo`, `detectNodeMajor`                                             | functions                                  | Node.js EOL table and detection.                                      |
+| `readProjectRequirements(root)`                                              | `(...) => CfProjectRequirements`           | `mta.yaml` and `package.json` cross-check.                            |
 
 `CfCheck` uses `pass`, `warn`, `fail`, `info` and `skip`; every check has a
 stable ID and a docs anchor from `docs/05-reference/CF_ASSESSMENT.md`.
+
+## CF inspector
+
+| Export                        | Type                   | Description                                                                                                                                                                                                                                                                         |
+| ----------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createCfInspector(options?)` | `(...) => CfInspector` | Read-only parity commands over v3 GETs.                                                                                                                                                                                                                                             |
+| `CfInspector`                 | interface              | `target`, `whoami`, `apps`, `app`, `env`, `events`, `logs`, `services`, `service`, `serviceKeys`, `routes`, `tasks`, `builds`, `droplets`, `packages`, `revisions`, `sidecars`, `manifest`, `healthCheck`, `stacks`, `buildpacks`, `securityGroups`, `quota`, `marketplace`, `get`. |
+| `CfInspectorOptions`          | interface              | `runner`, `from`, `space`, `client`, `target`, `accessToken`, `userGuid`, `homeDir`, `env`, `now`, `onWarning`.                                                                                                                                                                     |
+
+Every method returns the v1 `Report` envelope. The inspector is GET-only and
+uses the same allow-list as the client. `getText` was added to `CfClient` for
+the YAML/JSON manifest response and redacts the text before returning it.
 
 ## CF drift
 

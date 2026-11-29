@@ -13,6 +13,7 @@ import { renderDriftReport } from './drift/render';
 import type { CfDestination, DriftRules } from './drift/types';
 import type { DriftFormat } from './drift/render';
 import { assertAllowedCliArgs } from './cf/allowlist';
+import { registerCfInspectCommands } from './cli/cf-inspect';
 import { assessApp, assessSpace } from './cf/assess';
 import { CfApiError, createCfClient, friendlyCfError } from './cf/client';
 import type { CfClient } from './cf/client';
@@ -457,17 +458,25 @@ program
 
 const cf = program.command('cf').description('Read-only Cloud Foundry helpers.');
 
+registerCfInspectCommands(cf);
+
 cf.command('record <app>')
   .description('Record a redacted, offline bundle for `app <name> --from`.')
   .option('--out <dir>', 'bundle directory')
   .option('--space <name>', 'space name when the app name is ambiguous')
-  .action(async (app: string, options: CfRecordOptions) => {
+  .option(
+    '--include <list>',
+    'tasks,builds,packages,droplets,revisions,sidecars,events,logs',
+    'tasks,builds,packages,droplets,revisions,sidecars,events,logs'
+  )
+  .action(async (app: string, options: CfRecordOptions & { include?: string }) => {
     await run(async () => {
       const dir = path.resolve(options.out ?? `${app}-cf-bundle`);
       const result = await recordAppBundle({
         app,
         dir,
         spaceName: options.space,
+        include: options.include?.split(',').map((entry) => entry.trim()),
         onWarning: warnCf,
       });
       process.stdout.write(

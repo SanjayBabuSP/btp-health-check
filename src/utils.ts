@@ -61,6 +61,8 @@ const QUERY_SECRET =
   /([?&](?:client_secret|clientsecret|password|passwd|token|access_token)=)[^&\s]+/gi;
 const ASSIGNMENT_SECRET =
   /\b(client_secret|clientsecret|password|passwd|access_token|refresh_token|sas|pwd)\s*[=:]\s*([^\s,;]+)/gi;
+const CLI_SECRET =
+  /(--?(?:client[-_]?secret|password|passwd|secret|token|api[-_]?key|apikey)(?:\s+|=))([^\s,;]+)/gi;
 
 /** Redacts secret-looking text that can appear inside non-secret property names. */
 export function redactText(text: string): string {
@@ -88,7 +90,8 @@ export function redactText(text: string): string {
     .replace(API_KEY_HEADER, (_match, name: string) => `${name}: ‹redacted›`)
     .replace(URL_CREDENTIALS, '$1‹redacted-credentials›@')
     .replace(QUERY_SECRET, '$1‹redacted›')
-    .replace(ASSIGNMENT_SECRET, '$1=‹redacted›');
+    .replace(ASSIGNMENT_SECRET, '$1=‹redacted›')
+    .replace(CLI_SECRET, (_match, flag: string) => `${flag}‹redacted›`);
 }
 
 /** Recursively redacts secret-looking properties. Safe for reports and logs. */

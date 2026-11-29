@@ -730,6 +730,7 @@ function readProcess(value: Record<string, unknown>, fallbackAppGuid?: string): 
     diskInMb: readNumber(value, 'disk_in_mb') ?? 0,
     command: redactOptional(readString(value, 'command')),
     healthCheck: readHealthCheck(value.health_check),
+    readinessHealthCheck: readHealthCheck(value.readiness_health_check),
   };
 }
 
@@ -760,6 +761,15 @@ function readStats(value: Record<string, unknown>): CfProcessStats {
     diskBytes: readNumber(usage, 'disk'),
     diskQuotaBytes: readNumber(value, 'disk_quota'),
     uptimeSeconds: readNumber(value, 'uptime'),
+    cpuPercent: readNumber(usage, 'cpu'),
+    cpuEntitlementPercent:
+      readNumber(usage, 'cpu_entitlement') ?? readNumber(value, 'cpu_entitlement'),
+    logRateBytesPerSecond: readNumber(usage, 'log_rate') ?? readNumber(value, 'log_rate'),
+    logRateLimitBytesPerSecond:
+      readNumber(value, 'log_rate_limit') ?? readNumber(usage, 'log_rate_limit'),
+    details: readString(value, 'details'),
+    isolationSegment: readString(value, 'isolation_segment'),
+    host: readString(value, 'host'),
   };
 }
 

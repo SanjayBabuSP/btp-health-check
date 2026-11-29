@@ -207,6 +207,47 @@ and never calls Cloud Foundry. `destination --app my-app` loads the
 `destination`, `connectivity` and XSUAA credentials from the deployed app
 instead of a service key.
 
+### Read-only CF command parity
+
+`btp-health-check cf <command>` mirrors the read-only `cf` commands developers
+use for debugging. Every command starts with the target, returns the v1
+envelope and supports `--format`, `--output`, `--from <bundle>` and `--space`.
+
+```bash
+btp-health-check cf target
+btp-health-check cf whoami
+btp-health-check cf apps
+btp-health-check cf app my-app
+btp-health-check cf env my-app
+btp-health-check cf events my-app
+btp-health-check cf logs my-app --errors
+btp-health-check cf services
+btp-health-check cf service my-db
+btp-health-check cf service-keys my-db
+btp-health-check cf routes
+btp-health-check cf tasks my-app
+btp-health-check cf builds my-app
+btp-health-check cf droplets my-app
+btp-health-check cf packages my-app
+btp-health-check cf revisions my-app
+btp-health-check cf sidecars my-app
+btp-health-check cf manifest my-app
+btp-health-check cf health-check my-app
+btp-health-check cf stacks
+btp-health-check cf buildpacks my-app
+btp-health-check cf security-groups
+btp-health-check cf quota
+btp-health-check cf marketplace destination
+btp-health-check cf get '/v3/apps?space_guids=<guid>'
+```
+
+Each command adds built-in findings instead of printing raw JSON: crash bursts,
+failed deployers, failed staging, per-instance CPU/log-rate pressure, routes to
+stopped apps, unused services, old service keys, private egress rules, quota
+headroom and more. A 403 becomes a `skip` finding that names the role needed
+instead of failing the whole report. `cf manifest` and `cf env` never print
+secret values.
+
 ### CF environment drift
 
 ```bash

@@ -40,31 +40,33 @@ All tools are read-only and redact secrets by default.
 
 ## 2. Repository map
 
-| Path                | Responsibility                                                                  |
-| ------------------- | ------------------------------------------------------------------------------- |
-| `cds-plugin.js`     | CAP auto-discovery entrypoint; loads `dist/cds-plugin.js`                       |
-| `src/cds-plugin.ts` | CAP `bootstrap`/`served` wiring for dev users, health endpoint and memory guard |
-| `src/index.ts`      | Plugin-facing exports (installers, user helpers, health scan)                   |
-| `src/main.ts`       | Public API barrel for all six tools                                             |
-| `src/cli.ts`        | Commander CLI and per-tool bin aliases                                          |
-| `src/config.ts`     | `PluginConfig`, defaults, validation, environment overrides                     |
-| `src/meta.ts`       | Package name, config key, log namespace, default endpoint                       |
-| `src/types.ts`      | Shared CDS aliases and report/logger types                                      |
-| `src/utils.ts`      | Records, redaction, byte/percent formatting, path globs                         |
-| `src/odata/`        | EDMX parser, contract rules, renderers                                          |
-| `src/destination/`  | Binding sources, JWT decoding, knowledge base, check chain                      |
-| `src/memory/`       | cgroup detection, sampler, crash classification, CF analysis, renderer          |
-| `src/drift/`        | CF snapshots, v3 collector, comparator, renderers                               |
-| `src/cf/`           | Read-only v3 client, allow-list, preflight, evidence, assessment, record/replay |
-| `src/i18n/`         | Properties/CSV parsing, source scanning, checker, renderer                      |
-| `src/dev-users/`    | Mocked user model and Express middleware                                        |
-| `src/health/`       | Project scan and `/-/btp-health-check` endpoint                                 |
-| `src/report/`       | Versioned report envelope, adapters, JSON/SARIF/LLM renderers                   |
-| `schema/`           | Shipped JSON Schema for the report envelope                                     |
-| `test/unit/`        | Pure module tests and mocked CAP runtime                                        |
-| `test/integration/` | Real in-process CAP server tests                                                |
-| `test/app/`         | Minimal CAP app with auth users, seed data and i18n bundles                     |
-| `scripts/`          | Packaging, verification and template initialization                             |
+| Path                    | Responsibility                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------- |
+| `cds-plugin.js`         | CAP auto-discovery entrypoint; loads `dist/cds-plugin.js`                       |
+| `src/cds-plugin.ts`     | CAP `bootstrap`/`served` wiring for dev users, health endpoint and memory guard |
+| `src/index.ts`          | Plugin-facing exports (installers, user helpers, health scan)                   |
+| `src/main.ts`           | Public API barrel for all six tools                                             |
+| `src/cli.ts`            | Commander CLI and per-tool bin aliases                                          |
+| `src/config.ts`         | `PluginConfig`, defaults, validation, environment overrides                     |
+| `src/meta.ts`           | Package name, config key, log namespace, default endpoint                       |
+| `src/types.ts`          | Shared CDS aliases and report/logger types                                      |
+| `src/utils.ts`          | Records, redaction, byte/percent formatting, path globs                         |
+| `src/odata/`            | EDMX parser, contract rules, renderers                                          |
+| `src/destination/`      | Binding sources, JWT decoding, knowledge base, check chain                      |
+| `src/memory/`           | cgroup detection, sampler, crash classification, CF analysis, renderer          |
+| `src/drift/`            | CF snapshots, v3 collector, comparator, renderers                               |
+| `src/cf/`               | Read-only v3 client, allow-list, preflight, evidence, assessment, record/replay |
+| `src/cf/inspect/`       | Read-only `cf` parity collectors, analyzers, inspector and text renderer        |
+| `src/cli/cf-inspect.ts` | Commander wiring for the `cf <command>` parity group                            |
+| `src/i18n/`             | Properties/CSV parsing, source scanning, checker, renderer                      |
+| `src/dev-users/`        | Mocked user model and Express middleware                                        |
+| `src/health/`           | Project scan and `/-/btp-health-check` endpoint                                 |
+| `src/report/`           | Versioned report envelope, adapters, JSON/SARIF/LLM renderers                   |
+| `schema/`               | Shipped JSON Schema for the report envelope                                     |
+| `test/unit/`            | Pure module tests and mocked CAP runtime                                        |
+| `test/integration/`     | Real in-process CAP server tests                                                |
+| `test/app/`             | Minimal CAP app with auth users, seed data and i18n bundles                     |
+| `scripts/`              | Packaging, verification and template initialization                             |
 
 ### Where do I change X
 
@@ -80,6 +82,8 @@ All tools are read-only and redact secrets by default.
 | CF app checks         | `src/cf/assess.ts`                               |
 | CF evidence/endpoints | `src/cf/evidence.ts`                             |
 | CF report formats     | `src/cf/render.ts`                               |
+| CF parity collectors  | `src/cf/inspect/`                                |
+| CF parity CLI         | `src/cli/cf-inspect.ts`                          |
 | Report envelope       | `src/report/types.ts`                            |
 | Envelope adapters     | `src/report/adapters.ts`                         |
 | SARIF/LLM renderers   | `src/report/render.ts`                           |
@@ -151,6 +155,14 @@ explicitly true.
   health checks, app state, SSH, `NODE_ENV`/`NODE_OPTIONS`, env-group names,
   Node major, buildpacks/stack and destinations. Expected differences are
   declared as path globs. `collectCfSnapshot` is async because pagination.
+- **CF inspector** — `src/cf/inspect/` mirrors the read-only `cf` debugging
+  commands. `createCfInspector` accepts a live runner, a recorded bundle or an
+  injected client/target (tests). Every collector is a pure read over the
+  GET-only client; analyzers return stable `cf.*`, `app.*`, `logs.*` and
+  `space.*` finding IDs. Manifest text uses `CfClient.getText` and is redacted
+  line by line. A 403 becomes a `skip` finding with `requires`. The CLI layer
+  in `src/cli/cf-inspect.ts` only parses options, calls the inspector and
+  renders.
 - **CF assessment** — `src/cf/` is a read-only layer built on verified v3 JSON.
   Every path matches the GET-only allow-list before `cf curl` runs. The client
   detects `errors[]` bodies, follows `pagination.next` up to a safety cap and
@@ -203,19 +215,20 @@ same rule, and destination `authTokens` values are hidden unless
 
 ## 4. CLI contract
 
-| Command       | Aliases                | Exit code                                                |
-| ------------- | ---------------------- | -------------------------------------------------------- |
-| `odata`       | `odata-contract-diff`  | 1 when findings meet `--fail-on` (default `breaking`)    |
-| `destination` | —                      | 1 on overall `fail` unless `--no-fail`                   |
-| `memory`      | `cf-node-memory-guard` | 1 for `status`/`explain` failures                        |
-| `drift`       | `cf-env-drift`         | 1 on unexpected drift unless `--no-fail`                 |
-| `snapshot`    | —                      | 1 on CF CLI/API failure                                  |
-| `i18n`        | `cds-i18n-check`       | 1 when selected issue types are found                    |
-| `users`       | `cds-dev-users`        | 0                                                        |
-| `scan`        | —                      | 1 when the project, contract diff or CF assessment fails |
-| `app`         | —                      | 1 on `--fail-on fail` (default) or `warn`                |
-| `space`       | —                      | 1 on `--fail-on fail` (default) or `warn`                |
-| `cf record`   | —                      | 1 when recording fails                                   |
+| Command        | Aliases                | Exit code                                                |
+| -------------- | ---------------------- | -------------------------------------------------------- |
+| `odata`        | `odata-contract-diff`  | 1 when findings meet `--fail-on` (default `breaking`)    |
+| `destination`  | —                      | 1 on overall `fail` unless `--no-fail`                   |
+| `memory`       | `cf-node-memory-guard` | 1 for `status`/`explain` failures                        |
+| `drift`        | `cf-env-drift`         | 1 on unexpected drift unless `--no-fail`                 |
+| `snapshot`     | —                      | 1 on CF CLI/API failure                                  |
+| `i18n`         | `cds-i18n-check`       | 1 when selected issue types are found                    |
+| `users`        | `cds-dev-users`        | 0                                                        |
+| `scan`         | —                      | 1 when the project, contract diff or CF assessment fails |
+| `app`          | —                      | 1 on `--fail-on fail` (default) or `warn`                |
+| `space`        | —                      | 1 on `--fail-on fail` (default) or `warn`                |
+| `cf <command>` | —                      | 1 on findings at `--fail-on` (default `fail`)            |
+| `cf record`    | —                      | 1 when recording fails                                   |
 
 Every report command accepts `--format text|json|markdown|sarif|llm` and
 `--output <file>`; drift additionally accepts `html`. Text and Markdown keep
@@ -239,7 +252,12 @@ option.
 
 `app` flags: `--format`, `--fail-on fail|warn`, `--env dev|qa|prod`,
 `--project .`, `--probe`, `--from <bundle>`, `--space <name>`. `space` adds
-`--deep`. `cf record <app> --out <dir>` writes redacted JSON plus `index.json`;
+`--deep`. `cf <command>` covers target, whoami, apps, app, env, events, logs, services,
+service, service-keys, routes, tasks, builds, droplets, packages, revisions,
+sidecars, manifest, health-check, stacks, buildpacks, security-groups, quota,
+marketplace and get. `cf record <app> --out <dir>` writes redacted JSON plus
+`index.json`; `--include` selects tasks, builds, packages, droplets, revisions,
+sidecars, events and logs;
 `app --from <dir>` replays it without the CF CLI. `destination --app <name>`
 loads destination/connectivity/XSUAA credentials from the deployed app through
 `/v3/service_credential_bindings/{guid}/details` (SpaceDeveloper).
@@ -331,6 +349,25 @@ npm run check:package
 Are the Types Wrong.
 
 ## 9. Change ledger
+
+### 2026-11-29 — Phase 2: read-only CF command parity
+
+- Added `src/cf/inspect/` with collectors and analyzers for apps, env, events,
+  logs, services, routes, tasks, builds, packages, droplets, revisions,
+  sidecars, manifests, health checks, stacks, buildpacks, security groups,
+  quota, marketplace and raw allow-listed GETs.
+- Added `createCfInspector`, `CfClient.getText`, optional CPU/entitlement/log
+  rate/host/isolation fields and all-type audit events for `cf events`.
+- Added `btp-health-check cf <command>` with text tables, the v1 envelope,
+  SARIF/LLM output, `--from` replay, `--space`, `--env` and `--fail-on`.
+  `cf record --include` records the new families through `redactForBundle`;
+  logs are redacted before writing.
+- Permission failures become `skip` findings with `requires` instead of
+  aborting. New finding IDs and anchors are in `CF_ASSESSMENT.md`.
+- Regression tests: `test/unit/cf-inspect.test.ts` (all commands, schema,
+  analysis, redaction, permission skip, offline replay, text), extended
+  `test/unit/cf-client.test.ts` (allow-list/traversal) and
+  `test/unit/cf-record.test.ts` (new bundle families and leak scan).
 
 ### 2026-11-29 — Phase 1: versioned report envelope and shared renderers
 

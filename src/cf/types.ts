@@ -86,6 +86,7 @@ export interface CfProcessResource {
   diskInMb: number;
   command?: string;
   healthCheck?: CfHealthCheck;
+  readinessHealthCheck?: CfHealthCheck;
 }
 
 /** One instance's process stats. */
@@ -98,6 +99,13 @@ export interface CfProcessStats {
   diskBytes?: number;
   diskQuotaBytes?: number;
   uptimeSeconds?: number;
+  cpuPercent?: number;
+  cpuEntitlementPercent?: number;
+  logRateBytesPerSecond?: number;
+  logRateLimitBytesPerSecond?: number;
+  details?: string;
+  isolationSegment?: string;
+  host?: string;
 }
 
 /** A v3 route resource. */
@@ -150,6 +158,7 @@ export interface CfEnvEvidence {
 export interface CfDropletEvidence {
   guid?: string;
   stack?: string;
+  createdAt?: string;
   buildpacks: Array<{
     name?: string;
     version?: string;
@@ -228,6 +237,7 @@ export interface CfQuotaEvidence {
 export interface CfSpaceRoute extends CfRouteResource {
   destinationCount?: number;
   destinations?: Array<{ appGuid?: string; appName?: string }>;
+  appStates?: Array<string | undefined>;
 }
 
 /** Everything the `space` assessment needs, collected from the v3 API. */
@@ -276,4 +286,203 @@ export interface CfEvidenceOptions {
   spaceName?: string;
   deep?: boolean;
   now?: Date;
+}
+
+/** One role held by the current CF user. */
+export interface CfRoleEntry {
+  guid?: string;
+  type: string;
+  space?: string;
+  organization?: string;
+}
+
+/** Roles visible for the current user. */
+export interface CfRoleSummary {
+  user?: string;
+  roles: CfRoleEntry[];
+}
+
+/** One app row for `cf apps`. */
+export interface CfAppSummary {
+  guid: string;
+  name: string;
+  state?: string;
+  instances: number;
+  memoryInMb: number;
+  diskInMb: number;
+  processTypes: string[];
+  routes: string[];
+  crashedInstances?: number;
+  downInstances?: number;
+  maxMemoryRatio?: number;
+  maxDiskRatio?: number;
+}
+
+/** Detailed app state for `cf app`. */
+export interface CfAppDetail {
+  guid: string;
+  name: string;
+  state?: string;
+  processes: CfProcessResource[];
+  stats: Record<string, CfProcessStats[]>;
+  routes: CfRouteResource[];
+  droplet?: CfDropletEvidence;
+  sshEnabled?: boolean;
+}
+
+/** Redacted environment summary for `cf env`. */
+export interface CfEnvSummary {
+  app: string;
+  available: boolean;
+  environment: Record<string, string>;
+  vcapServices: string[];
+  nodeEnv?: string;
+  nodeOptions?: string;
+}
+
+/** One audit event for `cf events`. */
+export interface CfEventEvidence {
+  guid: string;
+  type: string;
+  createdAt: string;
+  actor?: string;
+  data?: Record<string, unknown>;
+}
+
+/** One parsed `cf logs --recent` line. */
+export interface CfLogLine {
+  timestamp?: string;
+  sourceType: string;
+  sourceInstance?: string;
+  stream: 'OUT' | 'ERR';
+  message: string;
+}
+
+/** One service row for `cf services`. */
+export interface CfServiceSummary {
+  guid: string;
+  name: string;
+  type?: string;
+  planName?: string;
+  offeringName?: string;
+  lastOperation?: {
+    type?: string;
+    state?: string;
+    description?: string;
+  };
+  boundApps: number;
+  keyCount: number;
+}
+
+/** Detailed service instance for `cf service` and `cf service-keys`. */
+export interface CfServiceDetail extends CfServiceSummary {
+  boundAppNames: string[];
+  serviceKeyNames: string[];
+  oldestKeyAgeDays?: number;
+}
+
+/** One package for `cf packages`. */
+export interface CfPackageEvidence {
+  guid: string;
+  state?: string;
+  type?: string;
+  createdAt?: string;
+}
+
+/** One task for `cf tasks`. */
+export interface CfTaskEvidence {
+  guid: string;
+  name?: string;
+  state?: string;
+  command?: string;
+  createdAt?: string;
+  memoryInMb?: number;
+  diskInMb?: number;
+  failureReason?: string;
+}
+
+/** One build for `cf builds`. */
+export interface CfBuildEvidence {
+  guid: string;
+  state?: string;
+  createdAt?: string;
+  error?: string;
+  lifecycle?: string;
+  stagingMemoryMb?: number;
+  stagingDiskMb?: number;
+}
+
+/** One revision for `cf revisions`. */
+export interface CfRevisionEvidence {
+  guid: string;
+  version?: number;
+  description?: string;
+  createdAt?: string;
+  deployed?: boolean;
+}
+
+/** One sidecar for `cf sidecars`. */
+export interface CfSidecarEvidence {
+  name: string;
+  command?: string;
+  memoryInMb?: number;
+  processTypes: string[];
+}
+
+/** One security group for `cf security-groups`. */
+export interface CfSecurityGroupEvidence {
+  guid?: string;
+  name: string;
+  rulesCount: number;
+  running?: boolean;
+  staging?: boolean;
+  hasPrivateCidr?: boolean;
+}
+
+/** Quota and usage summary for `cf quota`. */
+export interface CfQuotaSummary {
+  space?: CfQuotaEvidence;
+  org?: CfQuotaEvidence;
+  orgUsage?: { memoryInMb?: number; startedInstances?: number };
+  appsMemoryUsedMb?: number;
+  largestAppMemoryMb?: number;
+}
+
+/** One plan in the marketplace. */
+export interface CfMarketplacePlan {
+  guid: string;
+  name: string;
+  visibility?: string;
+  free?: boolean;
+}
+
+/** One service offering in the marketplace. */
+export interface CfMarketplaceOffering {
+  guid?: string;
+  name: string;
+  description?: string;
+  plans: CfMarketplacePlan[];
+}
+
+/** One stack returned by `cf stacks`. */
+export interface CfStackEvidence {
+  guid?: string;
+  name: string;
+  description?: string;
+}
+
+/** One buildpack returned by `cf buildpacks`. */
+export interface CfBuildpackEvidence {
+  guid?: string;
+  name: string;
+  filename?: string;
+  enabled?: boolean;
+  locked?: boolean;
+}
+
+/** Health-check configuration for one process. */
+export interface CfHealthCheckProcess {
+  type: string;
+  healthCheck?: CfHealthCheck;
+  readinessHealthCheck?: CfHealthCheck;
 }

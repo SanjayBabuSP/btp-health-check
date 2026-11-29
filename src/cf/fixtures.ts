@@ -116,6 +116,14 @@ export function createRecordingRunner(options: {
       return text;
     }
 
+    if (args[0] === 'logs' && args[1]) {
+      const text = options.runner(args);
+      const file = path.join('meta', `logs-${slug(args[1])}.txt`);
+      writeFileSync(path.join(options.dir, file), redactText(text));
+      requests.push({ args: ['logs', args[1], '--recent'], file });
+      return text;
+    }
+
     if (args[0] !== 'curl' || !args[1]) {
       throw new Error(
         `Refusing to record "${args.join(' ')}". Only cf version and cf curl are read-only.`

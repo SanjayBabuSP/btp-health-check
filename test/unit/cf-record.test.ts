@@ -50,6 +50,42 @@ describe('cf record and offline replay', () => {
     expect(report.checks.every((check) => check.id.startsWith('app.'))).toBe(true);
   });
 
+  it('records the Phase 2 request families with redaction', async () => {
+    const recorded = await recordAppBundle({
+      app: 'demo',
+      dir,
+      homeDir: home,
+      runner: createCfRunner(appApiResponses()),
+      include: [
+        'tasks',
+        'builds',
+        'packages',
+        'droplets',
+        'revisions',
+        'sidecars',
+        'events',
+        'logs',
+      ],
+    });
+    const files = recorded.index.requests.map((request) => request.file).join(' ');
+
+    expect(files).toContain('tasks');
+    expect(files).toContain('builds');
+    expect(files).toContain('packages');
+    expect(files).toContain('droplets');
+    expect(files).toContain('revisions');
+    expect(files).toContain('sidecars');
+    expect(files).toContain('audit_events');
+    expect(files).toContain('logs-demo');
+
+    for (const file of walk(dir)) {
+      const content = readFileSync(file, 'utf8');
+      expect(content).not.toContain('opaqueTOKENvalue123');
+      expect(content).not.toContain('"secret"');
+      expect(content).not.toMatch(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/);
+    }
+  });
+
   it('contains no secret values and only allow-listed paths', async () => {
     const recorded = await recordAppBundle({
       app: 'demo',

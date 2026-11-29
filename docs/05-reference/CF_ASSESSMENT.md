@@ -178,15 +178,184 @@ the anchor for the check ID below.
 - `--deep` runs the full app assessment for each app (up to 50) and aggregates
   failures and warnings.
 
+## Read-only `cf` parity commands
+
+`btp-health-check cf <command>` mirrors the read-only `cf` debugging commands.
+Each command uses the GET-only allow-list, starts with the target, returns the
+v1 report envelope and supports `--format text|json|markdown|sarif|llm`,
+`--output`, `--from <bundle>` and `--space`.
+
+| Command              | Main GET endpoint(s)                      | Analysis                                              |
+| -------------------- | ----------------------------------------- | ----------------------------------------------------- |
+| `cf target`          | CLI config, `/v3/info`                    | token expiry, production-looking space                |
+| `cf whoami`          | `/v3/roles`                               | roles and predicted permission skips                  |
+| `cf apps`            | `/v3/apps`, `/v3/processes`, stats        | crashes, stopped apps, single instances, memory       |
+| `cf app`             | app processes, stats, routes, droplet     | per-instance CPU, entitlement, log rate, uptime       |
+| `cf env`             | `/v3/apps/:guid/env`                      | secret names, `NODE_ENV`, `NODE_OPTIONS`, VCAP labels |
+| `cf events`          | `/v3/audit_events` (all types)            | crash bursts, changes before a crash                  |
+| `cf logs`            | `cf logs <app> --recent`                  | OOM, network, auth and log-rate markers               |
+| `cf services`        | service instances and credential bindings | failed operations, unbound instances, trial plans     |
+| `cf service`         | instance, plan, offering, bindings        | last operation, bound apps, keys and key age          |
+| `cf service-keys`    | credential bindings `type=key`            | key count and age, names only                         |
+| `cf routes`          | routes, destinations, domains             | unmapped routes, routes to stopped apps               |
+| `cf tasks`           | `/v3/apps/:guid/tasks`                    | FAILED deployers and `result.failure_reason`          |
+| `cf builds`          | `/v3/builds?app_guids=`                   | FAILED staging with the build error                   |
+| `cf droplets`        | `/v3/apps/:guid/droplets`                 | stack/buildpack change, deprecated stack              |
+| `cf packages`        | `/v3/apps/:guid/packages`                 | FAILED/EXPIRED packages                               |
+| `cf revisions`       | revisions and deployed revision           | deployed and recent revision                          |
+| `cf sidecars`        | `/v3/apps/:guid/sidecars`                 | sidecar memory counted against the quota              |
+| `cf manifest`        | `/v3/apps/:guid/manifest`                 | redacted text, plaintext secret names                 |
+| `cf health-check`    | process `health_check` and readiness      | process checks, long timeouts, readiness              |
+| `cf stacks`          | `/v3/stacks`                              | deprecated stack availability                         |
+| `cf buildpacks`      | `/v3/buildpacks` (+ app droplet)          | pinned disabled/locked buildpack                      |
+| `cf security-groups` | running/staging security groups           | empty groups and private egress                       |
+| `cf quota`           | space/org quota and usage summary         | quota pressure and blue-green headroom                |
+| `cf marketplace`     | offerings and plans                       | offering/plan availability                            |
+| `cf get`             | any allow-listed GET                      | raw JSON, deep-redacted                               |
+
+### Inspector finding IDs
+
+- <a id="cf.target.token-expired"></a>`cf.target.token-expired` — the CF token
+  is expired.
+- <a id="cf.target.token-expiry"></a>`cf.target.token-expiry` — the token
+  expires in under 10 minutes.
+- <a id="cf.target.no-space"></a>`cf.target.no-space` — no org/space target.
+- <a id="cf.target.production-space"></a>`cf.target.production-space` — the
+  space name looks like production.
+- <a id="cf.target.healthy"></a>`cf.target.healthy` — the target looks usable.
+- <a id="cf.whoami.no-roles"></a>`cf.whoami.no-roles` — no roles returned.
+- <a id="cf.whoami.roles"></a>`cf.whoami.roles` — role assignment summary.
+- <a id="cf.whoami.limited-access"></a>`cf.whoami.limited-access` — no
+  SpaceDeveloper/manager/admin, so some checks will skip.
+- <a id="cf.apps.crashed"></a>`cf.apps.crashed` — apps with CRASHED/DOWN
+  instances.
+- <a id="cf.apps.stopped"></a>`cf.apps.stopped` — stopped apps.
+- <a id="cf.apps.single-instance"></a>`cf.apps.single-instance` — apps with one
+  instance.
+- <a id="cf.apps.memory"></a>`cf.apps.memory` — apps at 85% memory or more.
+- <a id="cf.apps.empty"></a>`cf.apps.empty` — no apps in the space.
+- <a id="cf.app.instance-health"></a>`cf.app.instance-health` — crashed/down
+  instances in one app.
+- <a id="cf.app.stopped"></a>`cf.app.stopped` — the app is stopped.
+- <a id="app.cpu"></a>`app.cpu` — CPU above the entitlement or 90% threshold.
+- <a id="app.log-rate"></a>`app.log-rate` — log rate at 80% or more of the
+  limit.
+- <a id="app.readiness"></a>`app.readiness` — multi-instance prod process has
+  no readiness check.
+- <a id="cf.app.healthy"></a>`cf.app.healthy` — no app-level problem found.
+- <a id="cf.env.node-options"></a>`cf.env.node-options` — `NODE_OPTIONS` is
+  visible.
+- <a id="cf.env.vcap-services"></a>`cf.env.vcap-services` — VCAP_SERVICES
+  labels (values redacted).
+- <a id="cf.env.healthy"></a>`cf.env.healthy` — no secret-looking names or
+  non-production `NODE_ENV`.
+- <a id="cf.events.crash-burst"></a>`cf.events.crash-burst` — three or more
+  crashes in the last hour.
+- <a id="cf.events.crashes"></a>`cf.events.crashes` — crashes in the last 24
+  hours.
+- <a id="cf.events.recent-change"></a>`cf.events.recent-change` — a change
+  within 30 minutes before the latest crash.
+- <a id="cf.events.empty"></a>`cf.events.empty` — no audit events.
+- <a id="app.tasks"></a>`app.tasks` — a failed task/deployer.
+- <a id="cf.tasks.in-progress"></a>`cf.tasks.in-progress` — pending/running
+  tasks.
+- <a id="cf.tasks.empty"></a>`cf.tasks.empty` — no tasks.
+- <a id="cf.logs.empty"></a>`cf.logs.empty` — no recent log lines.
+- <a id="cf.logs.unavailable"></a>`cf.logs.unavailable` — logs could not be
+  read (skip).
+- <a id="cf.permissions"></a>`cf.permissions` — a 403 was turned into a skip
+  finding with the required role.
+- <a id="logs.oom-container"></a>`logs.oom-container` — container OOM/137.
+- <a id="logs.oom-v8"></a>`logs.oom-v8` — V8 heap OOM.
+- <a id="logs.econnrefused"></a>`logs.econnrefused` — connection refused.
+- <a id="logs.enotfound"></a>`logs.enotfound` — DNS failure.
+- <a id="logs.etimedout"></a>`logs.etimedout` — network timeout.
+- <a id="logs.xsuaa-jwt"></a>`logs.xsuaa-jwt` — JWT/401 failure.
+- <a id="logs.log-rate-exceeded"></a>`logs.log-rate-exceeded` — log rate limit
+  exceeded.
+- <a id="logs.errors"></a>`logs.errors` — generic error lines.
+- <a id="cf.services.failed-operation"></a>`cf.services.failed-operation` —
+  failed service operations in the space.
+- <a id="cf.services.in-progress"></a>`cf.services.in-progress` — operations in
+  progress.
+- <a id="cf.services.unbound"></a>`cf.services.unbound` — unbound instances
+  without keys.
+- <a id="cf.services.trial-plan"></a>`cf.services.trial-plan` — lite/trial/free
+  plan in prod.
+- <a id="cf.services.empty"></a>`cf.services.empty` — no service instances.
+- <a id="cf.service.failed-operation"></a>`cf.service.failed-operation` — last
+  operation failed for one instance.
+- <a id="cf.service.keys"></a>`cf.service.keys` — more than two keys.
+- <a id="cf.service.keys-old"></a>`cf.service.keys-old` — oldest key is over 90
+  days old.
+- <a id="cf.service.unbound"></a>`cf.service.unbound` — no bindings and no
+  keys.
+- <a id="cf.service.trial-plan"></a>`cf.service.trial-plan` — lite/trial/free
+  plan in prod.
+- <a id="cf.service.healthy"></a>`cf.service.healthy` — no service issue.
+- <a id="cf.routes.stopped-app"></a>`cf.routes.stopped-app` — routes mapped
+  only to stopped apps.
+- <a id="cf.routes.empty"></a>`cf.routes.empty` — no routes.
+- <a id="cf.builds.failed"></a>`cf.builds.failed` — latest build failed.
+- <a id="cf.builds.in-progress"></a>`cf.builds.in-progress` — staging in
+  progress.
+- <a id="cf.builds.empty"></a>`cf.builds.empty` — no builds.
+- <a id="cf.builds.repeated-failures"></a>`cf.builds.repeated-failures` —
+  multiple failed builds.
+- <a id="cf.packages.failed"></a>`cf.packages.failed` — FAILED/EXPIRED
+  packages.
+- <a id="cf.packages.empty"></a>`cf.packages.empty` — no packages.
+- <a id="cf.droplets.changed"></a>`cf.droplets.changed` — stack/buildpack
+  changed between droplets.
+- <a id="cf.droplets.empty"></a>`cf.droplets.empty` — no droplets.
+- <a id="cf.revisions.deployed"></a>`cf.revisions.deployed` — deployed revision
+  summary.
+- <a id="cf.revisions.recent"></a>`cf.revisions.recent` — a revision in the
+  last 30 minutes.
+- <a id="cf.revisions.empty"></a>`cf.revisions.empty` — no revisions.
+- <a id="cf.sidecars.memory"></a>`cf.sidecars.memory` — sidecar memory counts
+  against the container quota.
+- <a id="cf.sidecars.empty"></a>`cf.sidecars.empty` — no sidecars.
+- <a id="cf.health-checks.empty"></a>`cf.health-checks.empty` — no processes.
+- <a id="cf.manifest.secrets"></a>`cf.manifest.secrets` — plaintext secret
+  names in the manifest (values redacted).
+- <a id="cf.stacks.deprecated"></a>`cf.stacks.deprecated` — cflinuxfs3 is still
+  listed.
+- <a id="cf.stacks.empty"></a>`cf.stacks.empty` — no stacks.
+- <a id="cf.buildpacks.disabled"></a>`cf.buildpacks.disabled` — pinned
+  buildpack is disabled/locked.
+- <a id="cf.buildpacks.empty"></a>`cf.buildpacks.empty` — no buildpacks.
+- <a id="cf.security-groups.none"></a>`cf.security-groups.none` — no running
+  security groups.
+- <a id="cf.security-groups.empty"></a>`cf.security-groups.empty` — a running
+  group has no rules.
+- <a id="cf.security-groups.private-egress"></a>`cf.security-groups.private-egress`
+  — a private CIDR egress rule exists.
+- <a id="cf.security-groups.empty-list"></a>`cf.security-groups.empty-list` —
+  no security groups.
+- <a id="space.blue-green-headroom"></a>`space.blue-green-headroom` — free
+  memory is below the largest app, so blue-green needs 2x is impossible.
+- <a id="cf.quota.headroom"></a>`cf.quota.headroom` — quota headroom is
+  sufficient.
+- <a id="cf.marketplace.missing"></a>`cf.marketplace.missing` — requested
+  offering is unavailable.
+- <a id="cf.marketplace.found"></a>`cf.marketplace.found` — requested offering
+  is available.
+- <a id="cf.marketplace.trial-plan"></a>`cf.marketplace.trial-plan` — only
+  trial/lite plans in production.
+- <a id="cf.marketplace.empty"></a>`cf.marketplace.empty` — no offerings.
+- <a id="cf.get.result"></a>`cf.get.result` — raw allow-listed GET result.
+
 ## Permissions
 
-| Command                                                                 | Read scope                                                                   | Typical role                                       |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------- |
-| `app` (summary checks)                                                  | apps, processes, routes, stats, audit events, deployments, service instances | SpaceAuditor                                       |
-| `app` (env, process command, SSH, binding details, `destination --app`) | env, full process, credential bindings                                       | SpaceDeveloper                                     |
-| `space`                                                                 | space apps, processes, routes, service instances, quotas                     | SpaceAuditor                                       |
-| `cf record`                                                             | same as `app`                                                                | SpaceDeveloper when env/binding details are needed |
-| `--probe`                                                               | app route over HTTPS                                                         | network access, no CF role change                  |
+| Command                                                                 | Read scope                                                                                                                   | Typical role                                                            |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `app` (summary checks)                                                  | apps, processes, routes, stats, audit events, deployments, service instances                                                 | SpaceAuditor                                                            |
+| `app` (env, process command, SSH, binding details, `destination --app`) | env, full process, credential bindings                                                                                       | SpaceDeveloper                                                          |
+| `space`                                                                 | space apps, processes, routes, service instances, quotas                                                                     | SpaceAuditor                                                            |
+| `cf <command>`                                                          | same as `app`/`space`; roles, tasks, builds, packages, revisions, sidecars, stacks, buildpacks, security groups, marketplace | SpaceAuditor; `cf env`, `cf logs` and `cf manifest` need SpaceDeveloper |
+| `cf record`                                                             | same as `app` plus the `--include` families                                                                                  | SpaceDeveloper when env/binding details are needed                      |
+| `--probe`                                                               | app route over HTTPS                                                                                                         | network access, no CF role change                                       |
 
 ## Destination error anchors
 

@@ -22,7 +22,14 @@ import {
   fromMemoryAnalysis,
   fromProjectHealth,
 } from '../../src/report/adapters';
-import { LLM_MAX_CHARS, renderLlm, renderSarif } from '../../src/report/render';
+import {
+  LLM_MAX_CHARS,
+  renderLlm,
+  renderReport,
+  renderReportMarkdown,
+  renderReportText,
+  renderSarif,
+} from '../../src/report/render';
 import type { Report, ReportFinding } from '../../src/report/types';
 import schema from '../../schema/report.v1.json';
 import { appApiResponses, createCfRunner, TARGET } from '../helpers/cf-api';
@@ -206,6 +213,42 @@ describe('report envelope', () => {
 
     expect(text.length).toBeLessThanOrEqual(LLM_MAX_CHARS);
     expect(text).toContain('Truncated');
+  });
+
+  it('renders generic text, Markdown and format dispatch', () => {
+    const report = {
+      ...build([
+        {
+          id: 'app.crashes',
+          title: 'Crash evidence',
+          status: 'fail',
+          cause: 'OOM',
+          fix: 'Resize',
+          docs: 'https://example.test/docs',
+          evidence: { exitStatus: 137 },
+          next: ['btp-health-check memory explain app'],
+          requires: 'SpaceDeveloper',
+          confidence: 'high',
+          location: { file: 'srv/x.cds', line: 3 },
+        },
+        { id: 'app.ssh', title: 'SSH', status: 'info' },
+        { id: 'app.state', title: 'State', status: 'skip' },
+      ]),
+      target: { apiUrl: 'https://api.example.test', org: 'org', space: 'prod' },
+      subject: 'demo',
+    };
+
+    expect(renderReportText(report)).toContain('Target: API https://api.example.test');
+    expect(renderReportText(report)).toContain('Fix: Resize');
+    expect(renderReportMarkdown(report)).toContain('| fail | `app.crashes` |');
+    expect(renderReport(report, 'text')).toContain('btp-health-check app');
+    expect(renderReport(report, 'markdown')).toContain('# btp-health-check app');
+    expect(renderReport(report, 'json')).toContain('"schemaVersion": 1');
+    expect(renderReport(report, 'sarif')).toContain('"version": "2.1.0"');
+    const empty = build([]);
+
+    expect(renderReportMarkdown(empty)).toContain('No findings');
+    expect(renderReportText(empty)).toContain('Summary:');
   });
 
   it('rejects a report that violates the schema', () => {
