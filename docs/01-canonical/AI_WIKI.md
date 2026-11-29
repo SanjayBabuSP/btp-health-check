@@ -25,7 +25,7 @@ package with a CLI, a typed library and a development-only CAP plugin:
 | Tool                   | Family       | Responsibility                              |
 | ---------------------- | ------------ | ------------------------------------------- |
 | `odata-contract-diff`  | static       | EDMX V2/V4 contract changes                 |
-| `btp-health-check`     | platform     | Destination auth/connectivity chain         |
+| `destination`          | platform     | Destination auth/connectivity chain         |
 | `cf-node-memory-guard` | runtime/CF   | exit-137 and container memory               |
 | `cf-env-drift`         | platform/CF  | environment, bindings, routes, destinations |
 | `cds-i18n-check`       | static       | translation bundle consistency              |
@@ -175,17 +175,23 @@ ignored. `memoryGuard` accepts a boolean or an object with `intervalMs`,
 ### Redaction
 
 `isSecretName` matches password/secret/token/credential/certificate/keystore/API
-key/JWT-like names. `redactDeep` recursively replaces secret values with
+key (`api-key`, `apikey`, `x-api-key`)/JWT/`sas`/`pwd`/connection-string names and
+a key suffix (`storageKey`, `access-key`, `SIGNING_KEY`) without matching `keys`
+or `keyboard`. `redactDeep` recursively replaces secret values with
 `‹redacted:sha256-prefix›`, which keeps reports comparable without exposing
-values. Drift snapshots apply the same rule, and destination `authTokens` values
-are hidden unless `--show-secrets` is used.
+values. `redactText` replaces opaque `Bearer`, `Basic` and `x-api-key` values,
+hashes embedded JWTs/PEM blocks in place (`‹redacted-jwt:sha256-prefix›`) so log
+evidence such as `status 401 invalid_client` survives, and redacts a value
+completely only when it is entirely a JWT or PEM block. Drift snapshots apply the
+same rule, and destination `authTokens` values are hidden unless
+`--show-secrets` is used.
 
 ## 4. CLI contract
 
 | Command       | Aliases                | Exit code                                                |
 | ------------- | ---------------------- | -------------------------------------------------------- |
 | `odata`       | `odata-contract-diff`  | 1 when findings meet `--fail-on` (default `breaking`)    |
-| `destination` | `btp-health-check`     | 1 on overall `fail` unless `--no-fail`                   |
+| `destination` | —                      | 1 on overall `fail` unless `--no-fail`                   |
 | `memory`      | `cf-node-memory-guard` | 1 for `status`/`explain` failures                        |
 | `drift`       | `cf-env-drift`         | 1 on unexpected drift unless `--no-fail`                 |
 | `snapshot`    | —                      | 1 on CF CLI/API failure                                  |
@@ -200,6 +206,18 @@ Output formats are tool-specific: OData supports `text/json/markdown/sarif`;
 destinations support `text/json/markdown`; drift supports
 `text/json/markdown/html`; i18n supports `text/json/markdown`; `app` and `space`
 support `text/json/markdown/sarif`. `--output` writes to a file.
+
+Exit codes are separated once in `run()` and the top-level parser catch:
+`0` means no findings at the `--fail-on` threshold, `1` means findings reached
+the threshold, and `2` means a usage or environment error (unknown flag, missing
+argument/file, invalid JSON, not logged in, CF CLI missing). Commander uses
+`exitOverride()` so unknown flags do not exit with the findings code.
+`cfCliRunner`, `tryRunner` and the fixture runners call
+`assertAllowedCliArgs`, which permits only `version`, allow-listed `curl` GETs
+and `logs <app> --recent`; app names starting with `-`, whitespace or control
+characters are rejected before `execFileSync`. The `app` command no longer
+accepts the ineffective `--no-logs` flag; log scraping is a `memory explain`
+option.
 
 `app` flags: `--format`, `--fail-on fail|warn`, `--env dev|qa|prod`,
 `--project .`, `--probe`, `--from <bundle>`, `--space <name>`. `space` adds
@@ -246,6 +264,11 @@ New regression tests are named after the review finding in the test title:
 `F8: suggest uses the observed peak instead of a fixed multiplier`.
 `test/unit/cf-record.test.ts` asserts that every recorded path is allow-listed
 and that the bundle contains no JWT, PEM, client secret or URL credentials.
+`test/unit/utils.test.ts` covers opaque bearer/basic/api-key redaction, the
+extended secret-name patterns, and JWT/PEM redaction that keeps log evidence.
+`test/unit/cf-client.test.ts` covers the CLI argument allow-list, traversal and
+unsafe app/space names. `test/unit/cli-exit-codes.test.ts` spawns the built CLI
+and asserts exit codes `0`, `1` and `2`.
 
 The thresholds are lower than the original template baseline because this
 package intentionally contains many defensive branches (missing bindings,
@@ -284,6 +307,30 @@ npm run check:package
 Are the Types Wrong.
 
 ## 9. Change ledger
+
+### 2026-11-29 — Phase 0: correctness and safety fixes
+
+- `redactText` now redacts opaque `Bearer`/`Basic`/`x-api-key` values and
+  replaces embedded JWTs/PEM blocks with a hashed in-place marker instead of
+  discarding the whole log line, so evidence such as `401 invalid_client`
+  survives. Whole-value redaction remains for values that are entirely a
+  JWT/PEM block.
+- `isSecretName` covers hyphenated API keys, `sas`, `pwd`, connection strings
+  and a safe key suffix; `keys` and `keyboard` stay non-secret.
+- Added `assertAllowedCliArgs` (version, allow-listed curl GETs, `logs <app>
+--recent`) and `assertValidResourceName`. The live runner, recording runner,
+  fixture runner, `tryRunner`, preflight and evidence collector use them.
+- Separated exit codes: `0` no findings, `1` findings, `2` usage/environment
+  errors. Commander uses `exitOverride()`; README documents the contract.
+- Removed the `destination` self-named alias, removed the ineffective
+  `app --no-logs` flag, and updated the README/wiki tool tables.
+- Deep-linked every destination knowledge entry to the new
+  `destination-auth`, `destination-connectivity` and `destination-mapping`
+  anchors in `CF_ASSESSMENT.md`.
+- Regression tests: `test/unit/utils.test.ts` (redaction and secret names),
+  `test/unit/cf-client.test.ts` (CLI allow-list and names),
+  `test/unit/cli-exit-codes.test.ts` (spawned CLI), and
+  `test/unit/destination.test.ts` (knowledge anchors).
 
 ### 2026-11-28 — Phase 1: correctness fixes (F1–F10)
 

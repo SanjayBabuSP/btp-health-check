@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { Command } from 'commander';
+import { Command, CommanderError } from 'commander';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { listMockedUsers, type DevUser } from './dev-users/users';
@@ -12,6 +12,7 @@ import { compareSnapshots, hasUnexpectedDrift } from './drift/compare';
 import { renderDriftReport } from './drift/render';
 import type { CfDestination, DriftRules } from './drift/types';
 import type { DriftFormat } from './drift/render';
+import { assertAllowedCliArgs } from './cf/allowlist';
 import { assessApp, assessSpace } from './cf/assess';
 import { CfApiError, createCfClient, friendlyCfError } from './cf/client';
 import type { CfClient } from './cf/client';
@@ -130,7 +131,6 @@ interface AppOptions extends OutputOptions {
   probe?: boolean;
   from?: string;
   space?: string;
-  noLogs?: boolean;
 }
 
 interface SpaceOptions extends OutputOptions {
@@ -146,8 +146,12 @@ interface CfRecordOptions {
   space?: string;
 }
 
+const EXIT_FINDINGS = 1;
+const EXIT_USAGE = 2;
+
 const program = new Command();
 program
+  .exitOverride()
   .name('btp-health-check')
   .description(
     'Find and explain common SAP BTP, CAP and Cloud Foundry application errors: OData contract changes, destination failures, exit-137 memory kills, CF drift, missing i18n keys and mocked users.'
@@ -181,14 +185,13 @@ program
       emit(renderDiffReport(report, options.format ?? 'text'), options.output);
 
       if (thresholdReached(report.summary, options.failOn ?? 'breaking')) {
-        process.exitCode = 1;
+        process.exitCode = EXIT_FINDINGS;
       }
     });
   });
 
 program
   .command('destination')
-  .alias('btp-health-check')
   .description('Explain why a BTP destination call fails, check by check.')
   .argument('<name>', 'destination name')
   .option('--source <file>', 'service-key or VCAP_SERVICES JSON file', collect)
@@ -238,7 +241,7 @@ program
       emit(renderDestinationReport(report, options.format ?? 'text'), options.output);
 
       if (report.status === 'fail' && options.fail !== false) {
-        process.exitCode = 1;
+        process.exitCode = EXIT_FINDINGS;
       }
     });
   });
@@ -256,7 +259,6 @@ program
   .option('--probe', 'GET each route to check reachability')
   .option('--from <dir>', 'replay a recorded CF bundle')
   .option('--space <name>', 'space name to disambiguate the app')
-  .option('--no-logs', 'accepted; app checks use audit events instead of log scraping')
   .option('--output <file>')
   .action(async (name: string, options: AppOptions) => {
     await run(async () => {
@@ -264,7 +266,7 @@ program
       emit(renderCfAssessment(report, options.format ?? 'text'), options.output);
 
       if (failsCfAssessment(report, options.failOn ?? 'fail')) {
-        process.exitCode = 1;
+        process.exitCode = EXIT_FINDINGS;
       }
     });
   });
@@ -284,7 +286,7 @@ program
       emit(renderCfAssessment(report, options.format ?? 'text'), options.output);
 
       if (failsCfAssessment(report, options.failOn ?? 'fail')) {
-        process.exitCode = 1;
+        process.exitCode = EXIT_FINDINGS;
       }
     });
   });
@@ -332,7 +334,7 @@ program
       emit(renderDriftReport(report, options.format ?? 'text'), options.output);
 
       if (hasUnexpectedDrift(report) && options.fail !== false) {
-        process.exitCode = 1;
+        process.exitCode = EXIT_FINDINGS;
       }
     });
   });
@@ -397,7 +399,7 @@ program
       emit(renderI18nReport(report, options.format ?? 'text'), options.output);
 
       if (failsOn(report, parseIssueList(options.failOn)) && options.fail !== false) {
-        process.exitCode = 1;
+        process.exitCode = EXIT_FINDINGS;
       }
     });
   });
@@ -504,11 +506,11 @@ program
       }
 
       if (project.status === 'fail' || (cfReport && cfReport.status === 'fail')) {
-        process.exitCode = 1;
+        process.exitCode = EXIT_FINDINGS;
       }
 
       if (diff && thresholdReached(diff.summary, options.failOn ?? 'breaking')) {
-        process.exitCode = 1;
+        process.exitCode = EXIT_FINDINGS;
       }
     });
   });
@@ -516,8 +518,13 @@ program
 injectAlias(process.argv);
 
 program.parseAsync(process.argv).catch((error: unknown) => {
+  if (error instanceof CommanderError) {
+    process.exitCode = error.exitCode === 0 ? 0 : EXIT_USAGE;
+    return;
+  }
+
   process.stderr.write(`btp-health-check: ${errorMessage(error)}\n`);
-  process.exitCode = 1;
+  process.exitCode = EXIT_USAGE;
 });
 
 function injectAlias(argv: string[]): void {
@@ -542,7 +549,7 @@ async function run(action: () => Promise<void>): Promise<void> {
   } catch (error) {
     const message = error instanceof CfApiError ? friendlyCfError(error) : errorMessage(error);
     process.stderr.write(`btp-health-check: ${message}\n`);
-    process.exitCode = 1;
+    process.exitCode = EXIT_USAGE;
   }
 }
 
@@ -564,7 +571,7 @@ async function runMemory(
     }
 
     if (analysis.status === 'fail') {
-      process.exitCode = 1;
+      process.exitCode = EXIT_FINDINGS;
     }
 
     return;
@@ -676,7 +683,7 @@ async function runMemory(
   }
 
   if (analysis.status === 'fail') {
-    process.exitCode = 1;
+    process.exitCode = EXIT_FINDINGS;
   }
 }
 
@@ -778,6 +785,7 @@ function readOptional(file: string | undefined): string | undefined {
 
 function tryRunner(args: string[]): string | undefined {
   try {
+    assertAllowedCliArgs(args);
     return cfCliRunner(args);
   } catch {
     return undefined;

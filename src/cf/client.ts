@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { normalizeAllowedPath } from './allowlist';
+import { assertAllowedCliArgs, normalizeAllowedPath } from './allowlist';
 import type { CfRunner } from './types';
 import { isRecord, truncate } from '../utils';
 import { redactText } from './redact';
@@ -45,6 +45,8 @@ export interface CfClient {
 
 /** Default runner backed by the Cloud Foundry CLI. */
 export function cfCliRunner(args: string[]): string {
+  assertAllowedCliArgs(args);
+
   return execFileSync('cf', args, {
     encoding: 'utf8',
     timeout: 60000,

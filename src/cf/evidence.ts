@@ -1,3 +1,4 @@
+import { assertValidResourceName } from './allowlist';
 import { CfApiError, type CfClient } from './client';
 import type {
   CfAppEvidence,
@@ -36,6 +37,12 @@ export async function resolveApp(
   name: string,
   spaceName?: string
 ): Promise<CfAppResource> {
+  assertValidResourceName(name, 'app name');
+
+  if (spaceName !== undefined) {
+    assertValidResourceName(spaceName, 'space name');
+  }
+
   const spaceGuid =
     spaceName && spaceName !== target.space
       ? await resolveSpaceGuidByName(client, spaceName, target.organizationGuid)
@@ -71,6 +78,7 @@ export async function resolveSpaceGuidByName(
   spaceName: string,
   organizationGuid?: string
 ): Promise<string | undefined> {
+  assertValidResourceName(spaceName, 'space name');
   const query = new URLSearchParams({ names: spaceName, per_page: '2' });
 
   if (organizationGuid) {

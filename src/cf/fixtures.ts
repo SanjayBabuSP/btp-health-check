@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { normalizeAllowedPath } from './allowlist';
+import { assertAllowedCliArgs, normalizeAllowedPath } from './allowlist';
 import { redactForBundle, redactText } from './redact';
 import type { CfRunner, CfTargetInfo } from './types';
 import { PLUGIN_NAME } from '../meta';
@@ -61,6 +61,8 @@ export function createFixtureRunner(dir: string): CfRunner {
   }
 
   return (args: string[]): string => {
+    assertAllowedCliArgs(args);
+
     if (args[0] === 'version') {
       return index.versionText ?? 'cf version 8.7.0+fixture';
     }
@@ -103,6 +105,8 @@ export function createRecordingRunner(options: {
   mkdirSync(metaDir, { recursive: true });
 
   const runner: CfRunner = (args) => {
+    assertAllowedCliArgs(args);
+
     if (args[0] === 'version') {
       const text = options.runner(args);
       const file = path.join('meta', 'cf-version.txt');

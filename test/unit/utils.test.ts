@@ -4,9 +4,11 @@ import {
   formatBytes,
   formatPercent,
   isRecord,
+  isSecretName,
   matchesPath,
   redactDeep,
   redactSecret,
+  redactText,
   sha256Prefix,
   truncate,
   unique,
@@ -58,6 +60,66 @@ describe('utils', () => {
     expect(unique(['a', 'a', 'b'])).toEqual(['a', 'b']);
     expect(truncate('abcdef', 4)).toBe('abc…');
     expect(truncate('abc', 4)).toBe('abc');
+  });
+
+  it('redacts opaque bearer, basic and api-key credentials', () => {
+    expect(redactText('Authorization: Bearer abc123opaqueTOKENvalue')).toBe(
+      'Authorization: Bearer ‹redacted›'
+    );
+    expect(redactText('authorization: bearer abc123opaqueTOKENvalue')).toBe(
+      'authorization: bearer ‹redacted›'
+    );
+    expect(redactText('Authorization: Basic dXNlcjpwYXNz')).toBe('Authorization: Basic ‹redacted›');
+    expect(redactText('x-api-key: abc123opaqueKEY')).toBe('x-api-key: ‹redacted›');
+    expect(redactText('api-key=abc123opaqueKEY')).toBe('api-key: ‹redacted›');
+    expect(redactText('Basic authentication failed')).toBe('Basic authentication failed');
+    expect(redactText('Bearer ‹redacted›')).toBe('Bearer ‹redacted›');
+  });
+
+  it('matches hyphenated, sas, pwd and key-suffix secret names', () => {
+    for (const name of [
+      'api-key',
+      'apikey',
+      'x-api-key',
+      'SAS_TOKEN',
+      'sas',
+      'connection_string',
+      'connectionString',
+      'pwd',
+      'DB_PWD',
+      'storageKey',
+      'access-key',
+      'SIGNING_KEY',
+      'key',
+    ]) {
+      expect(isSecretName(name)).toBe(true);
+    }
+
+    for (const name of ['keys', 'keyboard', 'monkey', 'LOG_LEVEL', 'URL']) {
+      expect(isSecretName(name)).toBe(false);
+    }
+  });
+
+  it('redacts embedded JWTs without destroying log evidence', () => {
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIiwiaWF0IjoxNzAwMDAwMDAwfQ.signature123456';
+    const line = `request failed status 401 invalid_client token=${jwt}`;
+    const redacted = redactText(line);
+
+    expect(redacted).toContain('status 401 invalid_client');
+    expect(redacted).not.toContain(jwt);
+    expect(redacted).toMatch(/‹redacted-jwt:[a-f0-9]+›/);
+    expect(redactText(jwt)).toBe(redactSecret(jwt));
+  });
+
+  it('redacts an embedded PEM block but keeps surrounding evidence', () => {
+    const pem = '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0\n-----END PRIVATE KEY-----';
+    const redacted = redactText(`staging failed: ${pem} after retry`);
+
+    expect(redacted).toContain('staging failed');
+    expect(redacted).toContain('after retry');
+    expect(redacted).not.toContain('MIIEvQIBADANBgkqhkiG9w0');
+    expect(redacted).toMatch(/‹redacted-pem:[a-f0-9]+›/);
+    expect(redactText(pem)).toBe(redactSecret(pem));
   });
 
   it('matches dotted path globs', () => {

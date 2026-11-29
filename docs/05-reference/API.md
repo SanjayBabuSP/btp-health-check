@@ -86,6 +86,7 @@ deployed app's evidence instead. `MemoryAnalysis` now includes `verdict`,
 | `createCfClient(options?)`                                                   | `(...) => CfClient`                        | GET-only client with pagination and error bodies. |
 | `CfApiError`, `friendlyCfError(error)`                                       | class/function                             | Typed CF failure and next action.                 |
 | `normalizeAllowedPath(path)`, `isAllowedPath(path)`, `allowedPathPatterns()` | functions                                  | GET-only path guard.                              |
+| `assertAllowedCliArgs(args)`, `assertValidResourceName(name)`                | functions                                  | Non-curl CLI and resource-name guard.             |
 | `createFixtureRunner(dir)`, `createRecordingRunner(options)`                 | functions                                  | Offline replay and redacted recording.            |
 | `runPreflight(options)`                                                      | `(...) => Promise<CfPreflightResult>`      | CLI v8 gate, target and token expiry.             |
 | `readCfConfig`, `parseCfVersion`, `decodeTokenExpiry`                        | functions                                  | Config/token helpers.                             |
@@ -166,10 +167,16 @@ Precedence: `BTP_HEALTH_CHECK_*` env → `cds.requires.btpHealthCheck` →
 
 ## Failure behaviour
 
-- The CLI writes actionable messages to stderr and uses exit code 1 for tool
-  failures or configured CI thresholds. CF errors use `friendlyCfError` (log
-  in, resource not found, missing role).
+- Exit code `0` means no findings at the configured threshold; `1` means
+  findings at or above it; `2` means a usage or environment error (unknown
+  flag, missing argument or file, invalid JSON, not logged in, CF CLI missing).
+  Help and version exit `0`. CF errors use `friendlyCfError` (log in, resource
+  not found, missing role).
 - `app`/`space` exit 1 on `--fail-on fail` (default) or `--fail-on warn`.
+- `cfCliRunner` and the fixture runners call `assertAllowedCliArgs`; only
+  `cf version`, allow-listed `cf curl` GETs and `cf logs <app> --recent` can be
+  executed. App/space names starting with `-`, whitespace or control characters
+  are rejected.
 - A missing `dist/cds-plugin.js` throws a build instruction from `cds-plugin.js`
   instead of silently doing nothing.
 - The dev user switcher and health endpoint fail closed in production.

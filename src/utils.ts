@@ -23,11 +23,18 @@ export function sha256Prefix(value: string, length = 12): string {
 }
 
 const SECRET_PATTERN =
-  /(password|passwd|secret|token|authorization|credential|clientsecret|client_secret|privatekey|private_key|certificate|keystore|apikey|api_key|jwt)/i;
+  /(password|passwd|secret|token|authorization|credential|clientsecret|client_secret|privatekey|private_key|certificate|keystore|apikey|api_key|api-key|jwt|connectionstring|connection_string)/i;
+const SECRET_SEGMENT = /(?:^|[^a-z0-9])(?:sas|pwd)(?:[^a-z0-9]|$)/i;
+const BOUNDARY_KEY_SUFFIX = /(?:^|[^A-Za-z])key$/i;
+const CAMEL_KEY_SUFFIX = /[a-z0-9]Key$/;
 
 /** True when a property name is likely to hold a secret. */
 export function isSecretName(name: string): boolean {
-  return SECRET_PATTERN.test(name);
+  if (SECRET_PATTERN.test(name) || SECRET_SEGMENT.test(name)) {
+    return true;
+  }
+
+  return BOUNDARY_KEY_SUFFIX.test(name) || CAMEL_KEY_SUFFIX.test(name);
 }
 
 /** Replaces a secret with a comparable, non-reversible marker. */
@@ -36,21 +43,49 @@ export function redactSecret(value: unknown): string {
   return `‹redacted:${sha256Prefix(text)}›`;
 }
 
-const JWT_PATTERN = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/;
-const PEM_PATTERN = /-----BEGIN [A-Z ]*(?:PRIVATE KEY|CERTIFICATE)-----/;
+const JWT_SOURCE = 'eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}';
+const JWT_VALUE = new RegExp(`^${JWT_SOURCE}$`);
+const JWT_GLOBAL = new RegExp(JWT_SOURCE, 'g');
+const PEM_BLOCK_SOURCE =
+  '-----BEGIN [A-Z ]*(?:PRIVATE KEY|CERTIFICATE)-----[\\s\\S]*?' +
+  '-----END [A-Z ]*(?:PRIVATE KEY|CERTIFICATE)-----';
+const PEM_VALUE = new RegExp(`^${PEM_BLOCK_SOURCE}$`);
+const PEM_BLOCK_GLOBAL = new RegExp(PEM_BLOCK_SOURCE, 'g');
+const PEM_BLOCK_ANY = new RegExp(PEM_BLOCK_SOURCE);
+const PEM_HEADER = /-----BEGIN [A-Z ]*(?:PRIVATE KEY|CERTIFICATE)-----/;
+const BEARER_HEADER = /(\bBearer\s+)([A-Za-z0-9._~+/=-]{8,})/gi;
+const BASIC_HEADER = /(\bBasic\s+)([A-Za-z0-9+/]{8,}={0,2})/gi;
+const API_KEY_HEADER = /\b(x-api-key|api-key|apikey|api_key)\s*[:=]\s*([^\s,;"'‹]+)/gi;
 const URL_CREDENTIALS = /(https?:\/\/)([^/\s:@]+):([^/\s@]+)@/gi;
 const QUERY_SECRET =
   /([?&](?:client_secret|clientsecret|password|passwd|token|access_token)=)[^&\s]+/gi;
 const ASSIGNMENT_SECRET =
-  /\b(client_secret|clientsecret|password|passwd|access_token|refresh_token)\s*[=:]\s*([^\s,;]+)/gi;
+  /\b(client_secret|clientsecret|password|passwd|access_token|refresh_token|sas|pwd)\s*[=:]\s*([^\s,;]+)/gi;
 
 /** Redacts secret-looking text that can appear inside non-secret property names. */
 export function redactText(text: string): string {
-  if (JWT_PATTERN.test(text) || PEM_PATTERN.test(text)) {
+  const trimmed = text.trim();
+
+  if (JWT_VALUE.test(trimmed) || PEM_VALUE.test(trimmed)) {
+    return redactSecret(text);
+  }
+
+  if (PEM_HEADER.test(text) && !PEM_BLOCK_ANY.test(text)) {
     return redactSecret(text);
   }
 
   return text
+    .replace(JWT_GLOBAL, (match) => `‹redacted-jwt:${sha256Prefix(match)}›`)
+    .replace(PEM_BLOCK_GLOBAL, (match) => `‹redacted-pem:${sha256Prefix(match)}›`)
+    .replace(BEARER_HEADER, '$1‹redacted›')
+    .replace(BASIC_HEADER, (match, prefix: string, token: string) => {
+      if (!/[0-9+/=]/.test(token) && !/[A-Z]/.test(token)) {
+        return match;
+      }
+
+      return `${prefix}‹redacted›`;
+    })
+    .replace(API_KEY_HEADER, (_match, name: string) => `${name}: ‹redacted›`)
     .replace(URL_CREDENTIALS, '$1‹redacted-credentials›@')
     .replace(QUERY_SECRET, '$1‹redacted›')
     .replace(ASSIGNMENT_SECRET, '$1=‹redacted›');

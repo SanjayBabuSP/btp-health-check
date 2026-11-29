@@ -188,8 +188,40 @@ the anchor for the check ID below.
 | `cf record`                                                             | same as `app`                                                                | SpaceDeveloper when env/binding details are needed |
 | `--probe`                                                               | app route over HTTPS                                                         | network access, no CF role change                  |
 
+## Destination error anchors
+
+The destination knowledge base links here so every explanation points at a
+maintained page instead of a documentation root.
+
+### <a id="destination-auth"></a>Destination authentication errors
+
+Typical messages: `invalid_client`, `invalid_grant`, `unsupported grant type`,
+`invalid audience`, `insufficient_scope`, `Invalid JWT`, `jwt expired`,
+`401`, `403`, certificate expiration, and SAML assertion failures. Check the
+XSUAA/destination service key, the destination `Authentication` type, the user
+token audience and scopes, and rotate credentials after a service-key change.
+
+### <a id="destination-connectivity"></a>Destination connectivity errors
+
+Typical messages: `ECONNREFUSED`, `ENOTFOUND`, `ETIMEDOUT`, `502 Bad Gateway`,
+`503 Service Unavailable`, Cloud Connector location mismatches, a down tunnel,
+and principal propagation failures. Check the Cloud Connector access-control
+mapping, the virtual host and port, the connectivity binding, and the backend
+reachability.
+
+### <a id="destination-mapping"></a>Destination property errors
+
+Typical messages: `404 Not Found`, CSRF validation failures, and invalid
+`sap-client` values. Check the destination name and subaccount/instance level,
+the URL and path, the `sap-client` property, and whether the backend requires a
+CSRF token for the request method.
+
 ## Formats and exit codes
 
 - `--format text|json|markdown|sarif`
 - `--fail-on fail|warn` (default `fail`)
-- The process exits 1 when the selected threshold is reached.
+- Exit `0` when no findings reach the threshold, `1` when they do, and `2` for
+  usage or environment errors (unknown flag, missing file, not logged in, CF
+  CLI missing). Help and version exit `0`.
+- Only `cf version`, allow-listed `cf curl` GETs and `cf logs <app> --recent`
+  are executed. The runners reject every other command and unsafe app names.

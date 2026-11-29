@@ -1,6 +1,6 @@
 import { diagnoseDestination } from '../../src/destination/diagnose';
 import { decodeJwt, inspectJwt } from '../../src/destination/jwt';
-import { explainError } from '../../src/destination/knowledge';
+import { explainError, KNOWLEDGE_BASE } from '../../src/destination/knowledge';
 import { renderDestinationReport } from '../../src/destination/render';
 import {
   credentialValue,
@@ -352,6 +352,17 @@ describe('diagnoseDestination', () => {
     expect(renderDestinationReport(report, 'markdown')).toContain('| Status | Check |');
     const parsed = JSON.parse(renderDestinationReport(report, 'json')) as DestinationReport;
     expect(parsed.tool).toBe('btp-health-check');
+  });
+
+  it('links every knowledge entry to a specific assessment anchor', () => {
+    const base =
+      'https://github.com/SanjayBabuSP/btp-health-check/blob/main/docs/05-reference/CF_ASSESSMENT.md#';
+
+    for (const entry of KNOWLEDGE_BASE) {
+      expect(entry.docs).toMatch(new RegExp(`^${base}destination-(auth|connectivity|mapping)$`));
+    }
+
+    expect(new Set(KNOWLEDGE_BASE.map((entry) => entry.docs)).size).toBeGreaterThan(1);
   });
 
   it('never prints secret values by default', async () => {

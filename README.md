@@ -17,7 +17,7 @@ typed library API and an optional development-only CAP plugin.
 | Tool                   | What it answers                                                               |
 | ---------------------- | ----------------------------------------------------------------------------- |
 | `odata-contract-diff`  | Which `$metadata` changes will break a consumer?                              |
-| `btp-health-check`     | Why does a destination call return 401, 403, 502 or a timeout?                |
+| `destination`          | Why does a destination call return 401, 403, 502 or a timeout?                |
 | `cf-node-memory-guard` | Why does the app die with exit status 137?                                    |
 | `cf-env-drift`         | What differs between DEV and QA: env, bindings, routes, memory, destinations? |
 | `cds-i18n-check`       | Which translation keys are missing, unused or duplicated?                     |
@@ -67,6 +67,21 @@ When installed globally or locally, the short aliases work directly:
 npx -p btp-health-check odata-contract-diff old.xml new.xml
 npx -p btp-health-check cds-i18n-check . --langs de,fr
 ```
+
+The destination tool has no self-named alias; use
+`btp-health-check destination <name>` (or the `btp-health-check` bin) so the
+command name is never confused with the program name.
+
+### Exit codes
+
+| Code | Meaning                                                                                                                       |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | No findings at or above the configured `--fail-on` threshold.                                                                 |
+| `1`  | Findings at or above the threshold (or a failing `--fail-on` type).                                                           |
+| `2`  | Usage or environment error: unknown flag, missing argument, invalid JSON, file not found, not logged in, or CF CLI not found. |
+
+Help and version output exit `0`. CI pipelines can therefore separate "the
+check found a problem" from "the check could not run".
 
 ### OData contract diff
 

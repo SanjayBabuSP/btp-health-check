@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { assertValidResourceName } from './allowlist';
 import { cfCliRunner, type CfClient } from './client';
 import type { CfRunner, CfTargetInfo } from './types';
 import { isRecord, redactText } from '../utils';
@@ -34,6 +35,10 @@ export interface CfPreflightOptions {
 
 /** Runs the CF CLI/version and target checks before any assessment call. */
 export async function runPreflight(options: CfPreflightOptions): Promise<CfPreflightResult> {
+  if (options.spaceName !== undefined) {
+    assertValidResourceName(options.spaceName, 'space name');
+  }
+
   const runner = options.runner ?? cfCliRunner;
   const now = options.now ?? new Date();
   const warnings: string[] = [];

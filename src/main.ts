@@ -97,7 +97,13 @@ export {
   readCfError,
 } from './cf/client';
 export type { CfClient, CfClientOptions, CfListResult } from './cf/client';
-export { allowedPathPatterns, isAllowedPath, normalizeAllowedPath } from './cf/allowlist';
+export {
+  allowedPathPatterns,
+  assertAllowedCliArgs,
+  assertValidResourceName,
+  isAllowedPath,
+  normalizeAllowedPath,
+} from './cf/allowlist';
 export { createFixtureRunner, createRecordingRunner, loadFixtureIndex } from './cf/fixtures';
 export type { FixtureIndex, FixtureRequest } from './cf/fixtures';
 export { decodeTokenExpiry, parseCfVersion, readCfConfig, runPreflight } from './cf/preflight';

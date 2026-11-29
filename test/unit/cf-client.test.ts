@@ -7,7 +7,12 @@ import {
   createRecordingRunner,
   loadFixtureIndex,
 } from '../../src/cf/fixtures';
-import { isAllowedPath, normalizeAllowedPath } from '../../src/cf/allowlist';
+import {
+  assertAllowedCliArgs,
+  assertValidResourceName,
+  isAllowedPath,
+  normalizeAllowedPath,
+} from '../../src/cf/allowlist';
 import { createCfRunner } from '../helpers/cf-api';
 
 describe('CF v3 client', () => {
@@ -128,6 +133,42 @@ describe('CF v3 client', () => {
       title: 'UnknownError',
     });
     expect(readCfError({ resources: [] }, '/v3/info')).toBeUndefined();
+  });
+});
+
+describe('CF CLI allow-list', () => {
+  it('allows version, allow-listed curls and logs --recent', () => {
+    expect(() => assertAllowedCliArgs(['version'])).not.toThrow();
+    expect(() => assertAllowedCliArgs(['curl', '/v3/info'])).not.toThrow();
+    expect(() => assertAllowedCliArgs(['curl', '/v3/apps?space_guids=x'])).not.toThrow();
+    expect(() => assertAllowedCliArgs(['logs', 'demo', '--recent'])).not.toThrow();
+  });
+
+  it('rejects state-changing commands and extra curl flags', () => {
+    for (const args of [
+      ['restart', 'demo'],
+      ['ssh', 'demo'],
+      ['curl', '-X', 'POST', '/v3/apps'],
+      ['curl', '/v3/apps', '--output', 'x'],
+      ['version', '--help'],
+      ['logs', 'demo'],
+      ['logs', 'demo', '--recent', 'extra'],
+    ]) {
+      expect(() => assertAllowedCliArgs(args)).toThrow(/Refusing/);
+    }
+  });
+
+  it('rejects traversal and unsafe app or space names', () => {
+    expect(() => assertAllowedCliArgs(['curl', '/v3/apps/x/tasks/../restart'])).toThrow(
+      /traversal/
+    );
+    expect(() => assertAllowedCliArgs(['logs', '--help', '--recent'])).toThrow(/starts with/);
+    expect(() => assertAllowedCliArgs(['logs', 'my app', '--recent'])).toThrow(/whitespace/);
+    expect(() => assertAllowedCliArgs(['logs', 'my\napp', '--recent'])).toThrow(/whitespace/);
+    expect(() => assertValidResourceName('demo', 'app name')).not.toThrow();
+    expect(() => assertValidResourceName('', 'app name')).toThrow(/empty/);
+    expect(() => assertValidResourceName('-demo', 'app name')).toThrow(/starts with/);
+    expect(() => assertValidResourceName('demo\tx', 'space name')).toThrow(/whitespace/);
   });
 });
 

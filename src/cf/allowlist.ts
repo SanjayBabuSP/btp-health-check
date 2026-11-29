@@ -1,4 +1,5 @@
 const GUID = '[A-Za-z0-9._-]+';
+const WHITESPACE_OR_CONTROL = /[\s\p{Cc}]/u;
 
 const ALLOWED_PATH_PATTERNS: readonly RegExp[] = [
   /^\/v3\/info$/,
@@ -85,4 +86,53 @@ export function isAllowedPath(path: string): boolean {
 /** Returns a copy of the allow-list patterns for tests and documentation. */
 export function allowedPathPatterns(): string[] {
   return ALLOWED_PATH_PATTERNS.map((pattern) => pattern.source);
+}
+
+/**
+ * Rejects resource names that could be interpreted as CLI flags or that can
+ * break argument parsing. CF app and space names never contain whitespace.
+ */
+export function assertValidResourceName(name: string, kind = 'resource name'): string {
+  if (typeof name !== 'string' || name.length === 0) {
+    throw new Error(`Refusing an empty ${kind}.`);
+  }
+
+  if (name.startsWith('-')) {
+    throw new Error(`Refusing the ${kind} "${name}" because it starts with "-".`);
+  }
+
+  if (WHITESPACE_OR_CONTROL.test(name)) {
+    throw new Error(
+      `Refusing the ${kind} "${name}" because it contains whitespace or control characters.`
+    );
+  }
+
+  return name;
+}
+
+/**
+ * Enforces the non-`curl` CLI allow-list. Only `cf version`, allow-listed
+ * `cf curl <path>` GETs and `cf logs <app> --recent` may run.
+ */
+export function assertAllowedCliArgs(args: readonly string[]): void {
+  const [command, ...rest] = args;
+
+  if (command === 'version' && rest.length === 0) {
+    return;
+  }
+
+  if (command === 'curl' && rest.length === 1 && rest[0] !== undefined) {
+    normalizeAllowedPath(rest[0]);
+    return;
+  }
+
+  if (command === 'logs' && rest.length === 2 && rest[0] !== undefined && rest[1] === '--recent') {
+    assertValidResourceName(rest[0], 'app name');
+    return;
+  }
+
+  throw new Error(
+    `Refusing to run "cf ${args.join(' ')}". Only version, allow-listed curl GETs ` +
+      'and logs --recent are read-only.'
+  );
 }
