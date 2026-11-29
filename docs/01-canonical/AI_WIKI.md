@@ -59,6 +59,8 @@ All tools are read-only and redact secrets by default.
 | `src/i18n/`         | Properties/CSV parsing, source scanning, checker, renderer                      |
 | `src/dev-users/`    | Mocked user model and Express middleware                                        |
 | `src/health/`       | Project scan and `/-/btp-health-check` endpoint                                 |
+| `src/report/`       | Versioned report envelope, adapters, JSON/SARIF/LLM renderers                   |
+| `schema/`           | Shipped JSON Schema for the report envelope                                     |
 | `test/unit/`        | Pure module tests and mocked CAP runtime                                        |
 | `test/integration/` | Real in-process CAP server tests                                                |
 | `test/app/`         | Minimal CAP app with auth users, seed data and i18n bundles                     |
@@ -78,6 +80,10 @@ All tools are read-only and redact secrets by default.
 | CF app checks         | `src/cf/assess.ts`                               |
 | CF evidence/endpoints | `src/cf/evidence.ts`                             |
 | CF report formats     | `src/cf/render.ts`                               |
+| Report envelope       | `src/report/types.ts`                            |
+| Envelope adapters     | `src/report/adapters.ts`                         |
+| SARIF/LLM renderers   | `src/report/render.ts`                           |
+| Report schema         | `schema/report.v1.json`                          |
 | CF snapshot fields    | `src/drift/cf.ts` / `src/drift/types.ts`         |
 | i18n extraction       | `src/i18n/check.ts` / `src/i18n/properties.ts`   |
 | Dev user switching    | `src/dev-users/middleware.ts`                    |
@@ -158,6 +164,15 @@ explicitly true.
   file/line.
 - **Health endpoint** — combines i18n, model summary, runtime memory and a
   redacted binding summary. It never fetches destination content or tokens.
+- **Report envelope** — `src/report/` is an output layer, not a replacement for
+  the typed tools. `fromCfAssessment`, `fromDestinationReport`,
+  `fromI18nReport`, `fromDiffReport`, `fromDriftReport`, `fromMemoryAnalysis`,
+  `fromProjectHealth` and `fromUsers` map native reports into one v1 shape with
+  stable finding IDs, statuses (`pass/warn/fail/info/skip`), cause, fix, docs,
+  evidence, next steps, confidence, location and required role. JSON CLI output
+  is this envelope; text and Markdown keep the native renderers. SARIF and LLM
+  are generated from the envelope. The schema is shipped at
+  `schema/report.v1.json` and validated in unit tests with Ajv 8 (dev-only).
 
 ### Configuration precedence
 
@@ -202,10 +217,13 @@ same rule, and destination `authTokens` values are hidden unless
 | `space`       | —                      | 1 on `--fail-on fail` (default) or `warn`                |
 | `cf record`   | —                      | 1 when recording fails                                   |
 
-Output formats are tool-specific: OData supports `text/json/markdown/sarif`;
-destinations support `text/json/markdown`; drift supports
-`text/json/markdown/html`; i18n supports `text/json/markdown`; `app` and `space`
-support `text/json/markdown/sarif`. `--output` writes to a file.
+Every report command accepts `--format text|json|markdown|sarif|llm` and
+`--output <file>`; drift additionally accepts `html`. Text and Markdown keep
+the native renderers. JSON is the v1 envelope described in §3, SARIF 2.1.0
+includes file/line locations where available, and `llm` is compact Markdown
+capped at 6000 characters. `memory`, `users` and `scan` keep a hidden `--json`
+alias that warns on stderr and maps to `--format json`. `snapshot` and
+`cf record` are data collectors and keep their data-specific output.
 
 Exit codes are separated once in `run()` and the top-level parser catch:
 `0` means no findings at the `--fail-on` threshold, `1` means findings reached
@@ -240,8 +258,11 @@ loads destination/connectivity/XSUAA credentials from the deployed app through
   `dist/cli.js`.
 - `@sap/cds` is an optional peer dependency; it must never become a runtime
   dependency.
-- `files` ships `cds-plugin.js`, `dist/` and `CHANGELOG.md`; README and LICENSE
-  are added by npm.
+- `files` ships `cds-plugin.js`, `dist/`, `schema/` and `CHANGELOG.md`; README
+  and LICENSE are added by npm. `./schema/report.v1.json` is an exported
+  subpath.
+- `src/report/version.ts` reads the installed package version at runtime
+  without importing `package.json` into the compiler graph.
 - `src/cf/node-eol.json` is imported by `src/cf/node-eol.ts`; TypeScript copies
   imported JSON to `dist/`. It carries the source URL and checked date.
 - `scripts/verify-package.mjs` checks the CLI, API exports, bin names and CAP
@@ -268,7 +289,10 @@ and that the bundle contains no JWT, PEM, client secret or URL credentials.
 extended secret-name patterns, and JWT/PEM redaction that keeps log evidence.
 `test/unit/cf-client.test.ts` covers the CLI argument allow-list, traversal and
 unsafe app/space names. `test/unit/cli-exit-codes.test.ts` spawns the built CLI
-and asserts exit codes `0`, `1` and `2`.
+and asserts exit codes `0`, `1` and `2`, the JSON/SARIF/LLM envelope output and
+the `--json` deprecation warning. `test/unit/report.test.ts` validates every
+adapter output against `schema/report.v1.json`, checks CF evidence/next steps,
+i18n SARIF locations and the LLM filter/cap.
 
 The thresholds are lower than the original template baseline because this
 package intentionally contains many defensive branches (missing bindings,
@@ -307,6 +331,29 @@ npm run check:package
 Are the Types Wrong.
 
 ## 9. Change ledger
+
+### 2026-11-29 — Phase 1: versioned report envelope and shared renderers
+
+- Added `src/report/` with `Report`, `ReportFinding` and the v1 adapters for
+  CF, destination, i18n, OData, drift, memory, project health and users, plus
+  `mergeReports` for `scan`.
+- CLI JSON output is now the envelope. Text and Markdown keep the native
+  renderers. `--format` adds `sarif` and `llm` where missing; `--output` works
+  on `memory`, `users` and `scan`; `--json` is hidden and deprecated.
+- Added `renderSarif` (file/line locations, stable rule IDs) and `renderLlm`
+  (failing/warning only, 6000-character cap) and a generic Markdown/text
+  fallback for tools without their own renderer.
+- CF and destination checks now carry evidence and follow-up commands; crash
+  and heap evidence include `count24h`, `lastAt`, `exitStatuses`,
+  `maxOldSpaceMb`, `quotaMb` and `ratio`.
+- Added `schema/report.v1.json` (draft 2020-12), shipped and exported as
+  `btp-health-check/schema/report.v1.json`. Ajv 8 is a dev-only dependency.
+- `feat!:` breaking change: CLI JSON consumers must read `findings` instead of
+  the native `checks`/`findings` shape. Release-please derives the CHANGELOG
+  entry from the commit message.
+- Regression tests: `test/unit/report.test.ts` (schema validation for every
+  adapter, CF evidence/next, i18n SARIF, LLM filter/cap, schema rejection) and
+  `test/unit/cli-exit-codes.test.ts` (envelope formats and warning).
 
 ### 2026-11-29 — Phase 0: correctness and safety fixes
 

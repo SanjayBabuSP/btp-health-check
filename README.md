@@ -83,6 +83,52 @@ command name is never confused with the program name.
 Help and version output exit `0`. CI pipelines can therefore separate "the
 check found a problem" from "the check could not run".
 
+### Report envelope and formats
+
+Every report command accepts `--format text|json|markdown|sarif|llm`, and
+`--output <file>` writes the chosen format to disk. Text and Markdown keep the
+tool-specific layout. JSON is the versioned v1 envelope:
+
+```json
+{
+  "schemaVersion": 1,
+  "tool": "btp-health-check",
+  "command": "app",
+  "version": "0.4.0",
+  "generatedAt": "2026-11-29T00:00:00.000Z",
+  "status": "fail",
+  "summary": { "pass": 12, "warn": 2, "fail": 1, "info": 3, "skip": 0, "total": 18 },
+  "findings": [
+    {
+      "id": "app.crashes",
+      "title": "Crash evidence",
+      "status": "fail",
+      "cause": "An out-of-memory crash was recorded in the last 24 hours.",
+      "fix": "Run `btp-health-check memory explain <app>`.",
+      "docs": "https://github.com/SanjayBabuSP/btp-health-check/blob/main/docs/05-reference/CF_ASSESSMENT.md#app.crashes",
+      "evidence": { "count24h": 1, "exitStatus": 137 },
+      "next": ["btp-health-check memory explain my-app"]
+    }
+  ],
+  "data": {},
+  "warnings": []
+}
+```
+
+The schema is shipped as `btp-health-check/schema/report.v1.json` (draft
+2020-12). `--format sarif` produces SARIF 2.1.0 with file/line locations where
+the tool has them. `--format llm` produces compact Markdown for an AI chat with
+only failing and warning findings (cause, fix, evidence, next step, docs) and a
+hard cap of about 6,000 characters.
+
+`memory`, `users` and `scan` still accept `--json` as a hidden, deprecated
+alias for `--format json`; it prints a one-line warning to stderr. This is a
+**breaking change for JSON consumers**: JSON is now the envelope above, not the
+tool-specific report object. The typed library functions (`assessApp`,
+`diagnoseDestination`, `checkI18n`, `diffModels`, `compareSnapshots`,
+`explainCfCrash`, `scanProject`) are unchanged; use the exported `from*`
+adapters to build the envelope in code.
+
 ### OData contract diff
 
 Compares two EDMX V2/V4 documents and classifies each change as `breaking`,

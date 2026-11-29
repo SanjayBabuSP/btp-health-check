@@ -218,7 +218,11 @@ CSRF token for the request method.
 
 ## Formats and exit codes
 
-- `--format text|json|markdown|sarif`
+- `--format text|json|markdown|sarif|llm`
+- JSON is the versioned v1 report envelope (`schema/report.v1.json`); every
+  check appears as a finding with cause, fix, docs, evidence and next steps.
+- `llm` renders only failing and warning findings as compact Markdown, capped
+  at 6000 characters.
 - `--fail-on fail|warn` (default `fail`)
 - Exit `0` when no findings reach the threshold, `1` when they do, and `2` for
   usage or environment errors (unknown flag, missing file, not logged in, CF

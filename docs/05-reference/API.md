@@ -5,14 +5,15 @@
 
 ## Entrypoints
 
-| Entrypoint                      | Purpose                                                                                                              |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| package root                    | Programmatic API for all six tools                                                                                   |
-| `btp-health-check/plugin`       | Same API barrel                                                                                                      |
-| `btp-health-check/cds-plugin`   | CAP auto-discovery, loads root `cds-plugin.js`                                                                       |
-| `btp-health-check/cli`          | Compiled CLI module                                                                                                  |
-| `btp-health-check/package.json` | Package metadata                                                                                                     |
-| bins                            | `btp-health-check`, `odata-contract-diff`, `cds-i18n-check`, `cf-node-memory-guard`, `cf-env-drift`, `cds-dev-users` |
+| Entrypoint                               | Purpose                                                                                                              |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| package root                             | Programmatic API for all six tools                                                                                   |
+| `btp-health-check/plugin`                | Same API barrel                                                                                                      |
+| `btp-health-check/cds-plugin`            | CAP auto-discovery, loads root `cds-plugin.js`                                                                       |
+| `btp-health-check/cli`                   | Compiled CLI module                                                                                                  |
+| `btp-health-check/schema/report.v1.json` | JSON Schema (draft 2020-12) for the report envelope                                                                  |
+| `btp-health-check/package.json`          | Package metadata                                                                                                     |
+| bins                                     | `btp-health-check`, `odata-contract-diff`, `cds-i18n-check`, `cf-node-memory-guard`, `cf-env-drift`, `cds-dev-users` |
 
 ## OData contract diff
 
@@ -152,6 +153,29 @@ Snapshot shape: `CfSnapshot` with `schemaVersion: 1`, `app`, optional
 Constants: `DEV_USER_COOKIE`, `ANONYMOUS_USER`, `USERS_ENDPOINT`,
 `LOGOUT_ENDPOINT`.
 
+## Report envelope
+
+Every CLI report command emits the same v1 envelope for `--format json`:
+
+| Export                                                                                         | Type              | Description                        |
+| ---------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------- |
+| `fromCfAssessment(report, options?)`                                                           | `(...) => Report` | App/space assessment to envelope.  |
+| `fromDestinationReport(report, options?)`                                                      | `(...) => Report` | Destination diagnosis to envelope. |
+| `fromI18nReport(report, options?)`                                                             | `(...) => Report` | i18n report to envelope.           |
+| `fromDiffReport(report, options?)`                                                             | `(...) => Report` | OData diff to envelope.            |
+| `fromDriftReport(report, options?)`                                                            | `(...) => Report` | CF drift to envelope.              |
+| `fromMemoryAnalysis(analysis, options?)`                                                       | `(...) => Report` | Memory analysis to envelope.       |
+| `fromProjectHealth(report, options?)`                                                          | `(...) => Report` | Local scan to envelope.            |
+| `fromUsers(project, users, options?)`                                                          | `(...) => Report` | Mocked-user listing to envelope.   |
+| `mergeReports(command, reports, options?)`                                                     | `(...) => Report` | Aggregate envelopes (`scan`).      |
+| `summarizeReport(findings)`, `overallStatus(findings)`                                         | functions         | Count and derive status.           |
+| `renderReport(report, format)`, `renderReportJson`, `renderReportText`, `renderReportMarkdown` | functions         | Shared renderers.                  |
+| `renderSarif(report)`, `renderLlm(report)`                                                     | functions         | SARIF 2.1.0 and AI-chat Markdown.  |
+| `packageVersion()`                                                                             | `() => string`    | Installed package version.         |
+
+Types: `FindingStatus`, `ReportFinding`, `ReportSummary`, `Report<TData>`,
+`AdapterOptions`, `ReportFormat`. `LLM_MAX_CHARS` is `6000`.
+
 ## Configuration
 
 | Field                      | Type                           | Default               | Behaviour                      |
@@ -173,6 +197,10 @@ Precedence: `BTP_HEALTH_CHECK_*` env → `cds.requires.btpHealthCheck` →
   Help and version exit `0`. CF errors use `friendlyCfError` (log in, resource
   not found, missing role).
 - `app`/`space` exit 1 on `--fail-on fail` (default) or `--fail-on warn`.
+- CLI JSON output is the v1 envelope (`schemaVersion: 1`), not the native
+  report object. Text and Markdown keep the native renderers. `--json` is a
+  hidden deprecated alias on `memory`, `users` and `scan` and prints a warning
+  to stderr. `--format llm` is capped at `LLM_MAX_CHARS` (6000).
 - `cfCliRunner` and the fixture runners call `assertAllowedCliArgs`; only
   `cf version`, allow-listed `cf curl` GETs and `cf logs <app> --recent` can be
   executed. App/space names starting with `-`, whitespace or control characters

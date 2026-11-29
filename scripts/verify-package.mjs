@@ -25,10 +25,18 @@ if (!existsSync(path.join(root, 'cds-plugin.js'))) {
 
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 
-for (const file of ['cds-plugin.js', 'dist/']) {
+for (const file of ['cds-plugin.js', 'dist/', 'schema/']) {
   if (!pkg.files?.includes(file)) {
     problems.push(`package.json "files" must include ${file}`);
   }
+}
+
+if (!existsSync(path.join(root, 'schema', 'report.v1.json'))) {
+  problems.push('missing report schema: schema/report.v1.json');
+}
+
+if (pkg.exports?.['./schema/report.v1.json'] !== './schema/report.v1.json') {
+  problems.push('package.json "exports" must expose ./schema/report.v1.json');
 }
 
 for (const name of [

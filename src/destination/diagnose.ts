@@ -17,6 +17,17 @@ import type {
 } from './types';
 import { errorMessage, isRecord, redactDeep, truncate } from '../utils';
 
+const DESTINATION_NEXT: Record<string, string[]> = {
+  'destination-binding': ['btp-health-check destination <name> --source <service-key.json>'],
+  'destination-token': ['btp-health-check destination <name> --all --format json'],
+  'destination-found': ['btp-health-check destination <name> --all --format json'],
+  'destination-properties': ['btp-health-check destination <name> --all --format json'],
+  'user-token': ['btp-health-check destination <name> --user-token <jwt.txt> --all'],
+  'auth-tokens': ['btp-health-check destination <name> --all --format json'],
+  connectivity: ['btp-health-check destination <name> --probe'],
+  probe: ['btp-health-check destination <name> --all --format json'],
+};
+
 const USER_TOKEN_AUTHS = new Set([
   'OAuth2UserTokenExchange',
   'OAuth2JWTBearer',
@@ -966,6 +977,8 @@ function finalize(name: string, checks: DestinationCheck[]): DestinationReport {
 
   for (const check of checks) {
     summary[check.status] += 1;
+    check.evidence ??= check.details;
+    check.next = DESTINATION_NEXT[check.id]?.map((entry) => entry.replaceAll('<name>', name));
   }
 
   return {

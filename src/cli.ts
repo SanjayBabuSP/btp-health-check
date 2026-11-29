@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { Command, CommanderError } from 'commander';
+import { Command, CommanderError, Option } from 'commander';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { listMockedUsers, type DevUser } from './dev-users/users';
@@ -20,7 +20,6 @@ import { loadAppBindings, loadAppDestinations } from './cf/destination';
 import { collectAppEvidence, collectSpaceEvidence } from './cf/evidence';
 import { openFixtureBundle, recordAppBundle } from './cf/record';
 import { renderCfAssessment, failsCfAssessment } from './cf/render';
-import type { CfRenderFormat } from './cf/render';
 import { runPreflight } from './cf/preflight';
 import { readProjectRequirements } from './cf/project';
 import { redactText } from './cf/redact';
@@ -42,13 +41,34 @@ import { renderDiffReport } from './odata/render';
 import { scanProject } from './health/project';
 import type { CdsRuntime } from './types';
 import { errorMessage, isRecord } from './utils';
+import {
+  fromCfAssessment,
+  fromDestinationReport,
+  fromDiffReport,
+  fromDriftReport,
+  fromI18nReport,
+  fromMemoryAnalysis,
+  fromProjectHealth,
+  fromUsers,
+  mergeReports,
+} from './report/adapters';
+import {
+  renderLlm,
+  renderReportJson,
+  renderReportMarkdown,
+  renderReportText,
+  renderSarif,
+} from './report/render';
+import type { Report } from './report/types';
+
+type CommandFormat = 'text' | 'json' | 'markdown' | 'sarif' | 'llm';
 
 interface OutputOptions {
   output?: string;
 }
 
 interface OdataOptions extends OutputOptions {
-  format?: 'text' | 'json' | 'markdown' | 'sarif';
+  format?: CommandFormat;
   failOn?: 'never' | 'breaking' | 'risky' | 'any';
   annotations?: boolean;
   baselineLabel?: string;
@@ -56,7 +76,7 @@ interface OdataOptions extends OutputOptions {
 }
 
 interface DestinationOptions extends OutputOptions {
-  format?: 'text' | 'json' | 'markdown';
+  format?: CommandFormat;
   app?: string;
   space?: string;
   source?: string[];
@@ -73,7 +93,8 @@ interface DestinationOptions extends OutputOptions {
   fail?: boolean;
 }
 
-interface MemoryOptions {
+interface MemoryOptions extends OutputOptions {
+  format?: CommandFormat;
   json?: boolean;
   warnAt?: string;
   interval?: string;
@@ -88,7 +109,7 @@ interface MemoryOptions {
 }
 
 interface DriftOptions extends OutputOptions {
-  format?: DriftFormat;
+  format?: DriftFormat | 'sarif' | 'llm';
   rules?: string;
   fail?: boolean;
 }
@@ -99,7 +120,7 @@ interface SnapshotOptions {
 }
 
 interface I18nOptions extends OutputOptions {
-  format?: 'text' | 'json' | 'markdown';
+  format?: CommandFormat;
   langs?: string;
   defaultLang?: string;
   failOn?: string;
@@ -107,15 +128,17 @@ interface I18nOptions extends OutputOptions {
   ignore?: string[];
 }
 
-interface UsersOptions {
+interface UsersOptions extends OutputOptions {
   project?: string;
+  format?: CommandFormat;
   json?: boolean;
 }
 
-interface ScanOptions {
+interface ScanOptions extends OutputOptions {
   metadata?: string;
   baseline?: string;
   failOn?: OdataOptions['failOn'];
+  format?: CommandFormat;
   json?: boolean;
   app?: string;
   space?: string;
@@ -124,7 +147,7 @@ interface ScanOptions {
 }
 
 interface AppOptions extends OutputOptions {
-  format?: CfRenderFormat;
+  format?: CommandFormat;
   failOn?: 'fail' | 'warn';
   env?: CfEnvironment;
   project?: string;
@@ -134,7 +157,7 @@ interface AppOptions extends OutputOptions {
 }
 
 interface SpaceOptions extends OutputOptions {
-  format?: CfRenderFormat;
+  format?: CommandFormat;
   failOn?: 'fail' | 'warn';
   env?: CfEnvironment;
   deep?: boolean;
@@ -165,7 +188,7 @@ program
   .description('Compare two OData $metadata documents and classify breaking changes.')
   .argument('<baseline>', 'baseline metadata file or URL')
   .argument('<current>', 'current metadata file or URL')
-  .option('--format <format>', 'text, json, markdown or sarif', 'text')
+  .option('--format <format>', 'text, json, markdown, sarif or llm', 'text')
   .option('--fail-on <threshold>', 'never, breaking, risky or any', 'breaking')
   .option('--annotations', 'include annotation changes')
   .option('--baseline-label <label>')
@@ -182,7 +205,22 @@ program
         currentLabel: options.currentLabel ?? current,
         includeAnnotations: options.annotations,
       });
-      emit(renderDiffReport(report, options.format ?? 'text'), options.output);
+      const format = parseCommandFormat(options.format, [
+        'text',
+        'json',
+        'markdown',
+        'sarif',
+        'llm',
+      ]);
+      const envelope = fromDiffReport(report, { command: 'odata' });
+      emit(
+        renderCommandReport(envelope, format, {
+          text: renderDiffReport(report, 'text'),
+          markdown: renderDiffReport(report, 'markdown'),
+          sarif: renderDiffReport(report, 'sarif'),
+        }),
+        options.output
+      );
 
       if (thresholdReached(report.summary, options.failOn ?? 'breaking')) {
         process.exitCode = EXIT_FINDINGS;
@@ -207,7 +245,7 @@ program
   .option('--all', 'run every check instead of stopping at the first failure')
   .option('--offline', 'skip network calls')
   .option('--show-secrets', 'show authToken values in the report')
-  .option('--format <format>', 'text, json or markdown', 'text')
+  .option('--format <format>', 'text, json, markdown, sarif or llm', 'text')
   .option('--no-fail', 'exit 0 even when the destination fails')
   .option('--output <file>')
   .action(async (name: string, options: DestinationOptions) => {
@@ -238,7 +276,21 @@ program
         offline: options.offline,
         showSecrets: options.showSecrets,
       });
-      emit(renderDestinationReport(report, options.format ?? 'text'), options.output);
+      const format = parseCommandFormat(options.format, [
+        'text',
+        'json',
+        'markdown',
+        'sarif',
+        'llm',
+      ]);
+      const envelope = fromDestinationReport(report);
+      emit(
+        renderCommandReport(envelope, format, {
+          text: renderDestinationReport(report, 'text'),
+          markdown: renderDestinationReport(report, 'markdown'),
+        }),
+        options.output
+      );
 
       if (report.status === 'fail' && options.fail !== false) {
         process.exitCode = EXIT_FINDINGS;
@@ -252,7 +304,7 @@ program
     'Assess a deployed Cloud Foundry app for availability, memory, bindings, routes and runtime risk.'
   )
   .argument('<name>', 'Cloud Foundry app name')
-  .option('--format <format>', 'text, json, markdown or sarif', 'text')
+  .option('--format <format>', 'text, json, markdown, sarif or llm', 'text')
   .option('--fail-on <threshold>', 'fail or warn', 'fail')
   .option('--env <env>', 'dev, qa or prod', 'dev')
   .option('--project <dir>', 'project root for mta.yaml/package.json cross-checks')
@@ -263,7 +315,22 @@ program
   .action(async (name: string, options: AppOptions) => {
     await run(async () => {
       const report = await runAppAssessment(name, options);
-      emit(renderCfAssessment(report, options.format ?? 'text'), options.output);
+      const format = parseCommandFormat(options.format, [
+        'text',
+        'json',
+        'markdown',
+        'sarif',
+        'llm',
+      ]);
+      const envelope = fromCfAssessment(report);
+      emit(
+        renderCommandReport(envelope, format, {
+          text: renderCfAssessment(report, 'text'),
+          markdown: renderCfAssessment(report, 'markdown'),
+          sarif: renderCfAssessment(report, 'sarif'),
+        }),
+        options.output
+      );
 
       if (failsCfAssessment(report, options.failOn ?? 'fail')) {
         process.exitCode = EXIT_FINDINGS;
@@ -276,14 +343,29 @@ program
   .description('Assess the targeted Cloud Foundry space: apps, services, routes, keys and quota.')
   .option('--space <name>', 'space name (defaults to the cf target)')
   .option('--deep', 'run the full app assessment for each app')
-  .option('--format <format>', 'text, json, markdown or sarif', 'text')
+  .option('--format <format>', 'text, json, markdown, sarif or llm', 'text')
   .option('--fail-on <threshold>', 'fail or warn', 'fail')
   .option('--env <env>', 'dev, qa or prod', 'dev')
   .option('--output <file>')
   .action(async (options: SpaceOptions) => {
     await run(async () => {
       const report = await runSpaceAssessment(options);
-      emit(renderCfAssessment(report, options.format ?? 'text'), options.output);
+      const format = parseCommandFormat(options.format, [
+        'text',
+        'json',
+        'markdown',
+        'sarif',
+        'llm',
+      ]);
+      const envelope = fromCfAssessment(report);
+      emit(
+        renderCommandReport(envelope, format, {
+          text: renderCfAssessment(report, 'text'),
+          markdown: renderCfAssessment(report, 'markdown'),
+          sarif: renderCfAssessment(report, 'sarif'),
+        }),
+        options.output
+      );
 
       if (failsCfAssessment(report, options.failOn ?? 'fail')) {
         process.exitCode = EXIT_FINDINGS;
@@ -297,7 +379,9 @@ program
   .description('Explain exit-137 kills and recommend container and V8 memory settings.')
   .argument('<action>', 'status, watch, explain or suggest')
   .argument('[app]', 'Cloud Foundry app name for explain/suggest')
-  .option('--json', 'JSON output for status and suggest')
+  .option('--format <format>', 'text, json, markdown, sarif or llm')
+  .addOption(new Option('--json', 'deprecated alias for --format json').hideHelp())
+  .option('--output <file>', 'write the report to a file')
   .option('--warn-at <list>', 'comma-separated ratios', '0.8,0.9')
   .option('--interval <ms>', 'sampling interval for watch', '15000')
   .option('--heap-snapshot', 'write a heap snapshot at the last threshold')
@@ -322,7 +406,7 @@ program
   .argument('<left>', 'left snapshot JSON')
   .argument('<right>', 'right snapshot JSON')
   .option('--rules <file>', 'JSON file with expected/ignore path rules')
-  .option('--format <format>', 'text, json, markdown or html', 'text')
+  .option('--format <format>', 'text, json, markdown, html, sarif or llm', 'text')
   .option('--no-fail', 'exit 0 even when unexpected drift exists')
   .option('--output <file>')
   .action(async (left: string, right: string, options: DriftOptions) => {
@@ -331,7 +415,23 @@ program
       const rightSnapshot = normalizeSnapshot(readJson(right));
       const rules = options.rules ? readRules(options.rules) : {};
       const report = compareSnapshots(leftSnapshot, rightSnapshot, rules);
-      emit(renderDriftReport(report, options.format ?? 'text'), options.output);
+      const format = parseCommandFormat(options.format, [
+        'text',
+        'json',
+        'markdown',
+        'html',
+        'sarif',
+        'llm',
+      ]);
+      const envelope = fromDriftReport(report);
+      emit(
+        renderCommandReport(envelope, format, {
+          text: renderDriftReport(report, 'text'),
+          markdown: renderDriftReport(report, 'markdown'),
+          html: renderDriftReport(report, 'html'),
+        }),
+        options.output
+      );
 
       if (hasUnexpectedDrift(report) && options.fail !== false) {
         process.exitCode = EXIT_FINDINGS;
@@ -381,7 +481,7 @@ program
   .alias('cds-i18n-check')
   .description('Check missing, unused and duplicate i18n keys across CDS and UI5.')
   .argument('[root]', 'project root', '.')
-  .option('--format <format>', 'text, json or markdown', 'text')
+  .option('--format <format>', 'text, json, markdown, sarif or llm', 'text')
   .option('--langs <list>', 'comma-separated languages to check')
   .option('--default-lang <lang>', 'baseline language', 'en')
   .option('--fail-on <list>', 'missing, unused, duplicate, extra, empty', 'missing,duplicate')
@@ -396,7 +496,21 @@ program
         defaultLang: options.defaultLang,
         ignore: options.ignore,
       });
-      emit(renderI18nReport(report, options.format ?? 'text'), options.output);
+      const format = parseCommandFormat(options.format, [
+        'text',
+        'json',
+        'markdown',
+        'sarif',
+        'llm',
+      ]);
+      const envelope = fromI18nReport(report);
+      emit(
+        renderCommandReport(envelope, format, {
+          text: renderI18nReport(report, 'text'),
+          markdown: renderI18nReport(report, 'markdown'),
+        }),
+        options.output
+      );
 
       if (failsOn(report, parseIssueList(options.failOn)) && options.fail !== false) {
         process.exitCode = EXIT_FINDINGS;
@@ -409,30 +523,39 @@ program
   .alias('cds-dev-users')
   .description('Show the mocked CAP users and the dev switcher endpoints.')
   .option('--project <dir>', 'CAP project root', '.')
-  .option('--json', 'JSON output')
+  .option('--format <format>', 'text, json, markdown, sarif or llm')
+  .addOption(new Option('--json', 'deprecated alias for --format json').hideHelp())
+  .option('--output <file>')
   .action((options: UsersOptions) => {
+    const format = resolveDeprecatedFormat(options.format, options.json, [
+      'text',
+      'json',
+      'markdown',
+      'sarif',
+      'llm',
+    ]);
     const project = path.resolve(options.project ?? '.');
     const users = readProjectUsers(project);
     const base =
       '\nEndpoints (when the CAP plugin is active in a mocked profile):\n  /-/users   list and switch users\n  /-/logout  force anonymous access\n';
 
-    if (options.json) {
-      process.stdout.write(`${JSON.stringify({ project, users }, null, 2)}\n`);
+    if (format === 'text') {
+      const lines = [`Mocked CAP users in ${project}`, ''];
+
+      for (const user of users) {
+        lines.push(
+          `- ${user.id}${user.tenant ? ` [tenant ${user.tenant}]` : ''}${
+            user.roles.length ? ` roles: ${user.roles.join(', ')}` : ''
+          }`
+        );
+      }
+
+      lines.push(base);
+      emit(`${lines.join('\n')}\n`, options.output);
       return;
     }
 
-    const lines = [`Mocked CAP users in ${project}`, ''];
-
-    for (const user of users) {
-      lines.push(
-        `- ${user.id}${user.tenant ? ` [tenant ${user.tenant}]` : ''}${
-          user.roles.length ? ` roles: ${user.roles.join(', ')}` : ''
-        }`
-      );
-    }
-
-    lines.push(base);
-    process.stdout.write(`${lines.join('\n')}\n`);
+    emit(renderCommandReport(fromUsers(project, users), format), options.output);
   });
 
 program
@@ -448,9 +571,18 @@ program
   .option('--space <name>', 'also assess a Cloud Foundry space')
   .option('--from <dir>', 'replay a recorded CF bundle for --app')
   .option('--env <env>', 'dev, qa or prod', 'dev')
-  .option('--json', 'JSON output')
+  .option('--format <format>', 'text, json, markdown, sarif or llm')
+  .addOption(new Option('--json', 'deprecated alias for --format json').hideHelp())
+  .option('--output <file>')
   .action(async (root: string | undefined, options: ScanOptions) => {
     await run(async () => {
+      const format = resolveDeprecatedFormat(options.format, options.json, [
+        'text',
+        'json',
+        'markdown',
+        'sarif',
+        'llm',
+      ]);
       const projectRoot = path.resolve(root ?? '.');
       const project = await scanProject(projectRoot);
       let diff: ReturnType<typeof diffModels> | undefined;
@@ -481,28 +613,42 @@ program
             })
           : undefined;
 
-      if (options.json) {
-        process.stdout.write(`${JSON.stringify({ project, diff, cf: cfReport }, null, 2)}\n`);
-      } else {
-        process.stdout.write(
-          `Project scan: ${projectRoot}\nStatus: ${project.status.toUpperCase()}\n\n`
-        );
+      const reports = [
+        fromProjectHealth(project, { command: 'scan', subject: projectRoot }),
+        ...(diff ? [fromDiffReport(diff, { command: 'scan' })] : []),
+        ...(cfReport ? [fromCfAssessment(cfReport, { command: 'scan' })] : []),
+      ];
+      const envelope = mergeReports('scan', reports, {
+        subject: projectRoot,
+        data: { project, diff, cf: cfReport },
+      });
+
+      if (format === 'text') {
+        const lines = [
+          `Project scan: ${projectRoot}`,
+          `Status: ${project.status.toUpperCase()}`,
+          '',
+        ];
 
         for (const check of project.checks) {
-          process.stdout.write(`- ${check.name}: ${check.status} (${check.findings} findings)\n`);
+          lines.push(`- ${check.name}: ${check.status} (${check.findings} findings)`);
         }
 
         if (project.i18n.findings.length > 0) {
-          process.stdout.write(`\n${renderI18nReport(project.i18n, 'text')}`);
+          lines.push('', renderI18nReport(project.i18n, 'text'));
         }
 
         if (diff) {
-          process.stdout.write(`\n${renderDiffReport(diff, 'text')}`);
+          lines.push('', renderDiffReport(diff, 'text'));
         }
 
         if (cfReport) {
-          process.stdout.write(`\n${renderCfAssessment(cfReport, 'text')}`);
+          lines.push('', renderCfAssessment(cfReport, 'text'));
         }
+
+        emit(`${lines.join('\n')}\n`, options.output);
+      } else {
+        emit(renderCommandReport(envelope, format), options.output);
       }
 
       if (project.status === 'fail' || (cfReport && cfReport.status === 'fail')) {
@@ -514,18 +660,6 @@ program
       }
     });
   });
-
-injectAlias(process.argv);
-
-program.parseAsync(process.argv).catch((error: unknown) => {
-  if (error instanceof CommanderError) {
-    process.exitCode = error.exitCode === 0 ? 0 : EXIT_USAGE;
-    return;
-  }
-
-  process.stderr.write(`btp-health-check: ${errorMessage(error)}\n`);
-  process.exitCode = EXIT_USAGE;
-});
 
 function injectAlias(argv: string[]): void {
   const invoked = path.basename(argv[1] ?? '', path.extname(argv[1] ?? ''));
@@ -559,16 +693,25 @@ async function runMemory(
   options: MemoryOptions
 ): Promise<void> {
   const warnAt = parseNumbers(options.warnAt);
+  const format = resolveDeprecatedFormat(options.format, options.json, [
+    'text',
+    'json',
+    'markdown',
+    'sarif',
+    'llm',
+  ]);
 
   if (action === 'status') {
     const sample = sampleMemory();
     const analysis = analyzeMemorySample(sample, { warnAt });
+    const envelope = fromMemoryAnalysis(analysis, { command: 'memory status' });
 
-    if (options.json) {
-      process.stdout.write(`${JSON.stringify({ sample, analysis }, null, 2)}\n`);
-    } else {
-      process.stdout.write(renderMemoryAnalysis(sample, analysis));
-    }
+    emit(
+      renderCommandReport(envelope, format, {
+        text: renderMemoryAnalysis(sample, analysis),
+      }),
+      options.output
+    );
 
     if (analysis.status === 'fail') {
       process.exitCode = EXIT_FINDINGS;
@@ -578,6 +721,10 @@ async function runMemory(
   }
 
   if (action === 'watch') {
+    if (format !== 'text' || options.output) {
+      throw new Error('memory watch only supports streaming text output.');
+    }
+
     const intervalMs = Number(options.interval);
     const handle = startMemoryGuard({
       intervalMs: Number.isFinite(intervalMs) ? intervalMs : 15000,
@@ -676,11 +823,13 @@ async function runMemory(
     );
   }
 
-  if (options.json) {
-    process.stdout.write(`${JSON.stringify(analysis, null, 2)}\n`);
-  } else {
-    process.stdout.write(renderMemoryAnalysis(undefined, analysis));
-  }
+  const envelope = fromMemoryAnalysis(analysis, { command: `memory ${action}`, subject: app });
+  emit(
+    renderCommandReport(envelope, format, {
+      text: renderMemoryAnalysis(undefined, analysis),
+    }),
+    options.output
+  );
 
   if (analysis.status === 'fail') {
     process.exitCode = EXIT_FINDINGS;
@@ -864,6 +1013,52 @@ function emit(text: string, output: string | undefined): void {
   }
 }
 
+function renderCommandReport(
+  report: Report,
+  format: string,
+  native: Partial<Record<'text' | 'markdown' | 'html' | 'sarif', string>> = {}
+): string {
+  switch (format) {
+    case 'json':
+      return renderReportJson(report);
+    case 'sarif':
+      return native.sarif ?? renderSarif(report);
+    case 'llm':
+      return renderLlm(report);
+    case 'markdown':
+      return native.markdown ?? renderReportMarkdown(report);
+    case 'html':
+      return native.html ?? renderReportMarkdown(report);
+    default:
+      return native.text ?? renderReportText(report);
+  }
+}
+
+function parseCommandFormat(value: string | undefined, allowed: readonly string[]): string {
+  if (value === undefined) {
+    return allowed[0] ?? 'text';
+  }
+
+  if (!allowed.includes(value)) {
+    throw new Error(`Unknown format "${value}". Use ${allowed.join(', ')}.`);
+  }
+
+  return value;
+}
+
+function resolveDeprecatedFormat(
+  value: string | undefined,
+  json: boolean | undefined,
+  allowed: readonly string[]
+): string {
+  if (json === true && value === undefined) {
+    process.stderr.write('btp-health-check: warning: --json is deprecated; use --format json\n');
+    return 'json';
+  }
+
+  return parseCommandFormat(value, allowed);
+}
+
 function thresholdReached(
   summary: { breaking: number; risky: number; total: number },
   failOn: OdataOptions['failOn']
@@ -937,3 +1132,15 @@ function readVersion(): string {
     return '0.0.0';
   }
 }
+
+injectAlias(process.argv);
+
+program.parseAsync(process.argv).catch((error: unknown) => {
+  if (error instanceof CommanderError) {
+    process.exitCode = error.exitCode === 0 ? 0 : EXIT_USAGE;
+    return;
+  }
+
+  process.stderr.write(`btp-health-check: ${errorMessage(error)}\n`);
+  process.exitCode = EXIT_USAGE;
+});

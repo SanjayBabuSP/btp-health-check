@@ -18,6 +18,8 @@ export interface CfCheck {
   cause?: string;
   fix?: string;
   docs?: string;
+  evidence?: Record<string, unknown>;
+  next?: string[];
   details?: Record<string, unknown>;
 }
 

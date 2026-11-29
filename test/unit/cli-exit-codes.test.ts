@@ -98,4 +98,34 @@ describe('CLI exit codes', () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Usage:');
   });
+
+  it('emits the v1 envelope for JSON output', () => {
+    const result = runCli(['odata', baseline, current, '--format', 'json']);
+    const report = JSON.parse(result.stdout) as {
+      schemaVersion: number;
+      tool: string;
+      findings: Array<{ id: string }>;
+    };
+
+    expect(result.status).toBe(1);
+    expect(report.schemaVersion).toBe(1);
+    expect(report.tool).toBe('btp-health-check');
+    expect(report.findings.some((finding) => finding.id === 'odata.property-removed')).toBe(true);
+  });
+
+  it('emits the envelope from --format sarif and llm', () => {
+    const sarif = runCli(['odata', baseline, current, '--format', 'sarif']);
+    const llm = runCli(['odata', baseline, current, '--format', 'llm']);
+
+    expect((JSON.parse(sarif.stdout) as { version: string }).version).toBe('2.1.0');
+    expect(llm.stdout).toContain('# btp-health-check odata');
+    expect(llm.stdout).toContain('odata.property-removed');
+  });
+
+  it('warns when the deprecated --json alias is used', () => {
+    const result = runCli(['users', '--project', root, '--json']);
+
+    expect(result.stderr).toContain('--json is deprecated');
+    expect((JSON.parse(result.stdout) as { schemaVersion: number }).schemaVersion).toBe(1);
+  });
 });

@@ -19,6 +19,54 @@ import type {
 } from './types';
 
 const DOCS_BASE = `https://github.com/SanjayBabuSP/${PLUGIN_NAME}/blob/main/docs/05-reference/CF_ASSESSMENT.md#`;
+const APP_NEXT: Record<string, string[]> = {
+  'app.state': ['cf start <app>'],
+  'app.instances-ha': ['cf scale <app> -i 2'],
+  'app.instance-health': [
+    'btp-health-check cf logs <app> --errors',
+    'btp-health-check cf events <app>',
+  ],
+  'app.memory-usage': ['btp-health-check memory explain <app>'],
+  'app.disk-usage': ['btp-health-check cf app <app> --format json'],
+  'app.crashes': [
+    'btp-health-check memory explain <app>',
+    'btp-health-check cf logs <app> --errors',
+  ],
+  'app.heap-vs-quota': [
+    'btp-health-check memory suggest <app> --format json',
+    'btp-health-check memory explain <app>',
+  ],
+  'app.health-check': ['btp-health-check cf health-check <app>'],
+  'app.node-env': ['cf set-env <app> NODE_ENV production', 'cf restage <app>'],
+  'app.node-version': ['btp-health-check cf builds <app>'],
+  'app.stack': ['btp-health-check cf stacks', 'cf restage <app>'],
+  'app.ssh': ['cf disable-ssh <app>'],
+  'app.bindings': [
+    'btp-health-check cf services',
+    'btp-health-check destination <name> --app <app>',
+  ],
+  'app.service-ops': ['btp-health-check cf services'],
+  'app.routes': ['btp-health-check cf routes', 'btp-health-check cf app <app>'],
+  'app.plaintext-secrets': ['btp-health-check cf env <app>'],
+  'app.deployment': [
+    'btp-health-check cf builds <app>',
+    'btp-health-check cf events <app>',
+    'btp-health-check cf timeline <app>',
+  ],
+  'app.project-bindings': ['btp-health-check scan <root> --format json'],
+};
+const SPACE_NEXT: Record<string, string[]> = {
+  'space.apps': ['btp-health-check cf apps'],
+  'space.instances': ['btp-health-check cf apps'],
+  'space.stacks': ['btp-health-check cf stacks'],
+  'space.node-eol': ['btp-health-check cf apps'],
+  'space.orphaned-services': ['btp-health-check cf services'],
+  'space.service-ops': ['btp-health-check cf services'],
+  'space.unmapped-routes': ['btp-health-check cf routes'],
+  'space.service-keys': ['btp-health-check cf service-keys <instance>'],
+  'space.quota': ['btp-health-check cf quota'],
+  'space.deep': ['btp-health-check space --deep --format json'],
+};
 const NON_SERVICE_REQUIRES = new Set([
   'auth',
   'db',
@@ -314,6 +362,13 @@ function checkCrashes(crashes: CrashClassification[], now: Date): CfCheck {
   const details = {
     last24h: last24h.map((entry) => ({ class: entry.class, count: entry.count })),
     last7d: last7d.map((entry) => ({ class: entry.class, count: entry.count })),
+    count24h: last24h.reduce((total, entry) => total + entry.count, 0),
+    lastAt: last7d
+      .map((entry) => entry.lastAt)
+      .filter((value): value is string => Boolean(value))
+      .sort()
+      .at(-1),
+    exitStatuses: last7d.flatMap((entry) => entry.evidence).slice(0, 10),
   };
 
   if (oom24h.length > 0) {
@@ -346,7 +401,13 @@ function checkCrashes(crashes: CrashClassification[], now: Date): CfCheck {
     );
   }
 
-  return pass('app.crashes', 'Crash evidence', 'No crash events were recorded.');
+  return pass(
+    'app.crashes',
+    'Crash evidence',
+    'No crash events were recorded.',
+    undefined,
+    details
+  );
 }
 
 function checkHeap(
@@ -368,9 +429,12 @@ function checkHeap(
   const source = fromCommand !== undefined ? 'process.command' : 'NODE_OPTIONS';
   const quota = web.memoryInMb;
   const details = {
+    maxOldSpaceMb: heap,
     heapLimitMb: heap,
     heapLimitSource: heap === undefined ? undefined : source,
+    quotaMb: quota,
     containerMemoryMb: quota,
+    ratio: heap !== undefined && quota > 0 ? Number((heap / quota).toFixed(3)) : undefined,
     recommendedHeapMb: quota > 0 ? Math.max(64, Math.floor(quota * 0.75)) : undefined,
   };
 
@@ -1367,6 +1431,15 @@ function buildReport(
   details: Record<string, unknown>
 ): CfAssessmentReport {
   const summary = summarize(checks);
+  const nextSteps = command === 'app' ? APP_NEXT : SPACE_NEXT;
+
+  for (const check of checks) {
+    check.evidence ??= check.details;
+    check.next = nextSteps[check.id]?.map((entry) =>
+      entry.replaceAll('<app>', name).replaceAll('<root>', '.')
+    );
+  }
+
   return {
     tool: PLUGIN_NAME,
     command,

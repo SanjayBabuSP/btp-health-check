@@ -173,3 +173,29 @@ export { parseCsv, parseProperties } from './i18n/properties';
 export type { ParsedCsv, ParsedProperties, PropertyEntry } from './i18n/properties';
 export { renderI18nReport } from './i18n/render';
 export type { I18nFormat } from './i18n/render';
+export {
+  fromCfAssessment,
+  fromDestinationReport,
+  fromDiffReport,
+  fromDriftReport,
+  fromI18nReport,
+  fromMemoryAnalysis,
+  fromProjectHealth,
+  fromUsers,
+  mergeReports,
+  overallStatus,
+  summarize as summarizeReport,
+} from './report/adapters';
+export type { AdapterOptions } from './report/adapters';
+export {
+  LLM_MAX_CHARS,
+  renderLlm,
+  renderReport,
+  renderReportJson,
+  renderReportMarkdown,
+  renderReportText,
+  renderSarif,
+} from './report/render';
+export type { ReportFormat } from './report/render';
+export type { FindingStatus, Report, ReportFinding, ReportSummary } from './report/types';
+export { packageVersion } from './report/version';
