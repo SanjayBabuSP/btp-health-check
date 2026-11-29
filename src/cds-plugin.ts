@@ -3,6 +3,7 @@ import cds from '@sap/cds';
 import { getConfig } from './config';
 import { installDevUsers } from './dev-users/middleware';
 import { installHealthEndpoint } from './health/endpoint';
+import { installReadinessEndpoint } from './health/readiness';
 import { startMemoryGuard } from './memory/sampler';
 import { LOG_NAMESPACE, PLUGIN_NAME } from './meta';
 
@@ -22,6 +23,7 @@ cds.on('bootstrap', (app: Application) => {
   }
 
   installHealthEndpoint(cds, app, config);
+  installReadinessEndpoint(cds, app, config);
 });
 
 cds.on('served', () => {

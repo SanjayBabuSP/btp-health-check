@@ -31,7 +31,16 @@ describe('project health scan', () => {
 
       expect(report.tool).toBe('btp-health-check');
       expect(report.status).toBe('pass');
-      expect(report.checks.map((check) => check.name)).toEqual(['i18n', 'memory']);
+      expect(report.checks.slice(0, 2).map((check) => check.name)).toEqual(['i18n', 'memory']);
+      expect(report.checks.map((check) => check.name)).toEqual(
+        expect.arrayContaining([
+          'xs-security-roles',
+          'xs-app-destinations',
+          'xs-app-auth',
+          'mta-cds-requires',
+          'node-engine',
+        ])
+      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

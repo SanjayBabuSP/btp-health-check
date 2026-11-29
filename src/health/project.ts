@@ -2,6 +2,7 @@ import { checkI18n, type I18nReport } from '../i18n/check';
 import { analyzeMemorySample, sampleMemory } from '../memory/analyze';
 import type { MemoryAnalysis, MemorySample } from '../memory/types';
 import { loadBindings } from '../destination/sources';
+import { runLocalChecks, type LocalCheck } from '../local/xs';
 import type { CdsRuntime } from '../types';
 import { isRecord } from '../utils';
 
@@ -22,6 +23,7 @@ export interface ProjectHealthReport {
   memory: { sample: MemorySample; analysis: MemoryAnalysis };
   model?: ModelSummary;
   bindings?: { sources: string[]; services: string[] };
+  local?: LocalCheck[];
 }
 
 export interface ModelSummary {
@@ -40,6 +42,7 @@ export async function scanProject(
   const memory = { sample, analysis: analyzeMemorySample(sample) };
   const model = summarizeModel(options.cds);
   const bindings = await summarizeBindings(root);
+  const local = runLocalChecks(root);
   const checks: HealthCheck[] = [
     {
       name: 'i18n',
@@ -81,6 +84,15 @@ export async function scanProject(
     });
   }
 
+  for (const check of local) {
+    checks.push({
+      name: check.name,
+      status: check.status,
+      findings: check.findings.length,
+      details: { findings: check.findings },
+    });
+  }
+
   return {
     tool: 'btp-health-check',
     generatedAt: new Date().toISOString(),
@@ -91,6 +103,7 @@ export async function scanProject(
     memory,
     model,
     bindings,
+    local,
   };
 }
 

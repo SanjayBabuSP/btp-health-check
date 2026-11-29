@@ -66,6 +66,8 @@ for (const name of [
   'listMockedUsers',
   'installHealthEndpoint',
   'scanProject',
+  'runLocalChecks',
+  'installReadinessEndpoint',
   'startMemoryGuard',
   'diagnoseDestination',
   'parseMetadataXml',

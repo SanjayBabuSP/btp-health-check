@@ -3,6 +3,11 @@ import { CfApiError, type CfClient } from './client';
 import type {
   CfAppEvidence,
   CfAppResource,
+  CfBuildEvidence,
+  CfEventEvidence,
+  CfSecurityGroupEvidence,
+  CfSidecarEvidence,
+  CfTaskEvidence,
   CfBindingResource,
   CfCrashEvent,
   CfDeploymentEvidence,
@@ -20,7 +25,7 @@ import type {
   CfSpaceRoute,
   CfTargetInfo,
 } from './types';
-import { isRecord, redactText } from '../utils';
+import { isRecord, redactDeep, redactText } from '../utils';
 
 const SELECTED_ENV_KEYS = new Set([
   'NODE_OPTIONS',
@@ -99,18 +104,35 @@ export async function collectAppEvidence(
 ): Promise<CfAppEvidence> {
   const app = await resolveApp(client, target, name, options.spaceName);
   const guid = app.guid;
-  const [env, processes, routes, bindingState, ssh, droplet, crashEvents, deployment, envGroups] =
-    await Promise.all([
-      readEnv(client, guid),
-      client.list<Record<string, unknown>>(`/v3/apps/${guid}/processes`),
-      client.list<Record<string, unknown>>(`/v3/apps/${guid}/routes`),
-      safeBindingRefs(client, `/v3/service_credential_bindings?app_guids=${guid}&per_page=5000`),
-      optionalGet(client, `/v3/apps/${guid}/ssh_enabled`),
-      optionalGet(client, `/v3/apps/${guid}/droplets/current`),
-      readCrashEvents(client, guid),
-      readDeployment(client, guid),
-      readEnvGroups(client),
-    ]);
+  const [
+    env,
+    processes,
+    routes,
+    bindingState,
+    ssh,
+    droplet,
+    crashEvents,
+    deployment,
+    envGroups,
+    builds,
+    tasks,
+    sidecars,
+    auditEvents,
+  ] = await Promise.all([
+    readEnv(client, guid),
+    client.list<Record<string, unknown>>(`/v3/apps/${guid}/processes`),
+    client.list<Record<string, unknown>>(`/v3/apps/${guid}/routes`),
+    safeBindingRefs(client, `/v3/service_credential_bindings?app_guids=${guid}&per_page=5000`),
+    optionalGet(client, `/v3/apps/${guid}/ssh_enabled`),
+    optionalGet(client, `/v3/apps/${guid}/droplets/current`),
+    readCrashEvents(client, guid),
+    readDeployment(client, guid),
+    readEnvGroups(client),
+    readBuilds(client, guid),
+    readTasks(client, guid),
+    readSidecars(client, guid),
+    readAllAuditEvents(client, guid),
+  ]);
   const bindingRefs = bindingState.bindings;
   const parsedProcesses = processes.map((process) => readProcess(process, app.guid));
   const processDetails: Record<string, CfProcessResource> = {};
@@ -145,6 +167,10 @@ export async function collectAppEvidence(
     crashEvents,
     deployment,
     envGroups,
+    builds,
+    tasks,
+    sidecars,
+    auditEvents,
   };
 }
 
@@ -168,11 +194,12 @@ export async function collectSpaceEvidence(
   const spaceName = readString(spaceDoc, 'name') ?? target.space ?? spaceGuid;
   const organizationGuid =
     target.organizationGuid ?? readRelationshipGuid(spaceDoc, 'organization');
-  const [apps, processes, serviceInstances, routes] = await Promise.all([
+  const [apps, processes, serviceInstances, routes, securityGroups] = await Promise.all([
     client.list<Record<string, unknown>>(`/v3/apps?space_guids=${spaceGuid}&per_page=5000`),
     client.list<Record<string, unknown>>(`/v3/processes?space_guids=${spaceGuid}&per_page=5000`),
     readServiceInstancesForSpace(client, spaceGuid),
     client.list<Record<string, unknown>>(`/v3/routes?space_guids=${spaceGuid}&per_page=5000`),
+    readSecurityGroups(client, spaceGuid),
   ]);
   const parsedApps = apps.map(readAppResource);
   let bindingRefs: CfBindingResource[] = [];
@@ -220,6 +247,7 @@ export async function collectSpaceEvidence(
     spaceQuota,
     orgQuota,
     orgUsage,
+    securityGroups,
   };
 
   if (options.deep === true) {
@@ -236,6 +264,115 @@ export async function collectSpaceEvidence(
   }
 
   return evidence;
+}
+
+async function readBuilds(client: CfClient, appGuid: string): Promise<CfBuildEvidence[]> {
+  const builds = await optionalList(
+    client,
+    `/v3/builds?app_guids=${appGuid}&order_by=-created_at&per_page=20`
+  );
+
+  return builds.map((build) => {
+    const lifecycle = isRecord(build.lifecycle) ? build.lifecycle : undefined;
+
+    return {
+      guid: readString(build, 'guid') ?? 'unknown',
+      state: readString(build, 'state'),
+      createdAt: readString(build, 'created_at'),
+      error: readString(build, 'error'),
+      lifecycle: readString(lifecycle, 'type'),
+      stagingMemoryMb: readNumber(build, 'staging_memory_in_mb'),
+      stagingDiskMb: readNumber(build, 'staging_disk_in_mb'),
+    };
+  });
+}
+
+async function readTasks(client: CfClient, appGuid: string): Promise<CfTaskEvidence[]> {
+  const tasks = await optionalList(
+    client,
+    `/v3/apps/${appGuid}/tasks?order_by=-created_at&per_page=100`
+  );
+
+  return tasks.map((task) => {
+    const result = isRecord(task.result) ? task.result : undefined;
+
+    return {
+      guid: readString(task, 'guid') ?? 'unknown',
+      name: readString(task, 'name'),
+      state: readString(task, 'state'),
+      command: redactOptional(readString(task, 'command')),
+      createdAt: readString(task, 'created_at'),
+      memoryInMb: readNumber(task, 'memory_in_mb'),
+      diskInMb: readNumber(task, 'disk_in_mb'),
+      failureReason: readString(result, 'failure_reason'),
+    };
+  });
+}
+
+async function readSidecars(client: CfClient, appGuid: string): Promise<CfSidecarEvidence[]> {
+  const sidecars = await optionalList(client, `/v3/apps/${appGuid}/sidecars`);
+
+  return sidecars.map((sidecar) => ({
+    name: readString(sidecar, 'name') ?? 'unnamed',
+    command: redactOptional(readString(sidecar, 'command')),
+    memoryInMb: readNumber(sidecar, 'memory_in_mb'),
+    processTypes: Array.isArray(sidecar.process_types) ? sidecar.process_types.map(String) : [],
+  }));
+}
+
+async function readAllAuditEvents(client: CfClient, appGuid: string): Promise<CfEventEvidence[]> {
+  const events = await optionalList(
+    client,
+    `/v3/audit_events?target_guids=${appGuid}&order_by=-created_at&per_page=100`
+  );
+
+  return events.map((event) => {
+    const data = isRecord(event.data) ? event.data : undefined;
+
+    return {
+      guid: readString(event, 'guid') ?? 'unknown',
+      type: readString(event, 'type') ?? 'unknown',
+      createdAt: readString(event, 'created_at') ?? '',
+      actor: readString(isRecord(event.actor) ? event.actor : undefined, 'name'),
+      data: data ? (redactDeep(data) as Record<string, unknown>) : undefined,
+    };
+  });
+}
+
+async function readSecurityGroups(
+  client: CfClient,
+  spaceGuid: string
+): Promise<CfSecurityGroupEvidence[]> {
+  const [running, staging] = await Promise.all([
+    optionalList(client, `/v3/spaces/${spaceGuid}/running_security_groups?per_page=5000`),
+    optionalList(client, `/v3/spaces/${spaceGuid}/staging_security_groups?per_page=5000`),
+  ]);
+  const merged = new Map<string, CfSecurityGroupEvidence>();
+
+  for (const [phase, groups] of [
+    ['running', running],
+    ['staging', staging],
+  ] as const) {
+    for (const group of groups) {
+      const name = readString(group, 'name') ?? 'unnamed';
+      const rules = Array.isArray(group.rules) ? group.rules.filter(isRecord) : [];
+      const current = merged.get(name) ?? {
+        guid: readString(group, 'guid'),
+        name,
+        rulesCount: rules.length,
+        hasPrivateCidr: rules.some((rule) =>
+          /^(?:10\.|127\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(
+            readString(rule, 'destination')?.split('/')[0] ?? ''
+          )
+        ),
+      };
+
+      current[phase] = true;
+      merged.set(name, current);
+    }
+  }
+
+  return [...merged.values()];
 }
 
 async function readEnv(client: CfClient, guid: string): Promise<CfEnvEvidence> {

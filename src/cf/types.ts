@@ -216,6 +216,10 @@ export interface CfAppEvidence {
   crashEvents: CfCrashEvent[];
   deployment?: CfDeploymentEvidence;
   destinations?: CfDestinationSummary[];
+  builds?: CfBuildEvidence[];
+  tasks?: CfTaskEvidence[];
+  sidecars?: CfSidecarEvidence[];
+  auditEvents?: CfEventEvidence[];
   envGroups: {
     running?: CfEnvironmentVariableGroup;
     staging?: CfEnvironmentVariableGroup;
@@ -258,6 +262,7 @@ export interface CfSpaceEvidence {
   spaceQuota?: CfQuotaEvidence;
   orgQuota?: CfQuotaEvidence;
   orgUsage?: { memoryInMb?: number; startedInstances?: number };
+  securityGroups?: CfSecurityGroupEvidence[];
   appDetails?: Record<string, CfAppEvidence>;
 }
 

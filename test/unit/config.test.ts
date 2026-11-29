@@ -9,6 +9,7 @@ const ENV_KEYS = [
   'BTP_HEALTH_CHECK_MEMORY_GUARD',
   'BTP_HEALTH_CHECK_HEALTH_ENDPOINT',
   'BTP_HEALTH_CHECK_MEMORY_INTERVAL_MS',
+  'BTP_HEALTH_CHECK_READINESS_ENDPOINT',
 ] as const;
 
 describe('getConfig', () => {
@@ -103,6 +104,7 @@ describe('getConfig', () => {
     process.env.BTP_HEALTH_CHECK_EXPOSE_HEALTH = 'yes';
     process.env.BTP_HEALTH_CHECK_MEMORY_GUARD = 'true';
     process.env.BTP_HEALTH_CHECK_HEALTH_ENDPOINT = '/custom';
+    process.env.BTP_HEALTH_CHECK_READINESS_ENDPOINT = '/ready';
     process.env.BTP_HEALTH_CHECK_MEMORY_INTERVAL_MS = '3000';
     const { cds } = createMockCds({
       requires: { [CONFIG_KEY]: { enabled: true, devUsers: true, memoryGuard: false } },
@@ -113,6 +115,7 @@ describe('getConfig', () => {
       devUsers: false,
       exposeHealthInProduction: true,
       healthEndpoint: '/custom',
+      readinessEndpoint: '/ready',
       memoryGuard: { intervalMs: 3000 },
     });
   });

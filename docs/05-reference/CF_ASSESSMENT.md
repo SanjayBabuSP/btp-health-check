@@ -333,6 +333,16 @@ v1 report envelope and supports `--format text|json|markdown|sarif|llm`,
   — a private CIDR egress rule exists.
 - <a id="cf.security-groups.empty-list"></a>`cf.security-groups.empty-list` —
   no security groups.
+- <a id="app.staging"></a>`app.staging` — the latest build FAILED, including the
+  build `error` and staging memory/disk hints.
+- <a id="app.tasks"></a>`app.tasks` — a failed app task/deployer with
+  `result.failure_reason`.
+- <a id="app.sidecars"></a>`app.sidecars` — sidecar memory counts against the
+  app/container quota.
+- <a id="app.recent-change"></a>`app.recent-change` — a change event within 30
+  minutes before the latest crash.
+- <a id="space.security-groups"></a>`space.security-groups` — no running
+  security groups, or a private egress rule is present.
 - <a id="space.blue-green-headroom"></a>`space.blue-green-headroom` — free
   memory is below the largest app, so blue-green needs 2x is impossible.
 - <a id="cf.quota.headroom"></a>`cf.quota.headroom` — quota headroom is
@@ -379,6 +389,26 @@ v1 report envelope and supports `--format text|json|markdown|sarif|llm`,
   the app, or a skip when binding details are unreadable.
 
 - <a id="cf.get.result"></a>`cf.get.result` — raw allow-listed GET result.
+
+## Local project checks
+
+These checks are credential-free, read-only and included in `scan`, the
+`/-/btp-health-check` report and the v1 envelope. They are heuristics, not
+deployment guarantees.
+
+- <a id="local.xs-security-roles"></a>`local.xs-security-roles` — scopes used in
+  `@requires` annotations but missing from `xs-security.json` fail; declared but
+  unused scopes are info.
+- <a id="local.xs-app-destinations"></a>`local.xs-app-destinations` — an
+  `xs-app.json` route destination not declared in the MTA destination content
+  fails.
+- <a id="local.xs-app-auth"></a>`local.xs-app-auth` — `authenticationType:
+none` on a non-public route warns; missing CSRF protection on a write route
+  is info.
+- <a id="local.mta-cds-requires"></a>`local.mta-cds-requires` — a `cds.requires`
+  service without an MTA resource or with an implausible resource type warns.
+- <a id="local.node-engine"></a>`local.node-engine` — an `engines.node` range
+  that allows an end-of-life or near-end-of-life Node.js major warns.
 
 ## Permissions
 

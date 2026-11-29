@@ -211,6 +211,66 @@ describe('app assessment', () => {
     expect(find(await assessApp(loop), 'app.instance-health')).toBe('fail');
   });
 
+  it('checks staging, tasks, CPU, log rate, sidecars, readiness and recent changes', async () => {
+    const evidence = appEvidence({
+      builds: [
+        {
+          guid: 'build-1',
+          state: 'FAILED',
+          error: 'staging out of memory',
+          createdAt: '2026-11-27T23:00:00Z',
+        },
+      ],
+      tasks: [
+        {
+          guid: 'task-1',
+          name: 'db-deployer',
+          state: 'FAILED',
+          failureReason: 'SQL error 258',
+        },
+      ],
+      sidecars: [{ name: 'agent', memoryInMb: 1024, processTypes: ['web'] }],
+      stats: {
+        web: [
+          {
+            ...STATS,
+            cpuPercent: 95,
+            cpuEntitlementPercent: 120,
+            logRateBytesPerSecond: 90,
+            logRateLimitBytesPerSecond: 100,
+          },
+        ],
+      },
+      crashEvents: [
+        {
+          guid: 'e1',
+          type: 'audit.app.process.crash',
+          createdAt: '2026-11-27T23:30:00Z',
+          exitStatus: 137,
+        },
+      ],
+      auditEvents: [
+        {
+          guid: 'e2',
+          type: 'audit.app.update',
+          createdAt: '2026-11-27T23:20:00Z',
+        },
+      ],
+    });
+    const report = await assessApp(evidence, {
+      env: 'prod',
+      now: new Date('2026-11-28T00:00:00Z'),
+    });
+
+    expect(find(report, 'app.staging')).toBe('fail');
+    expect(find(report, 'app.tasks')).toBe('fail');
+    expect(find(report, 'app.cpu')).toBe('warn');
+    expect(find(report, 'app.log-rate')).toBe('warn');
+    expect(find(report, 'app.sidecars')).toBe('warn');
+    expect(find(report, 'app.readiness')).toBe('info');
+    expect(find(report, 'app.recent-change')).toBe('warn');
+  });
+
   it('applies memory and disk thresholds with prod tightening', async () => {
     const critical = appEvidence({
       stats: { web: [{ ...STATS, memBytes: 950 * MB, diskBytes: 1950 * MB }] },
@@ -552,5 +612,17 @@ describe('space assessment', () => {
     );
 
     expect(find(report, 'space.deep')).toBe('fail');
+  });
+
+  it('checks security groups and blue-green headroom', async () => {
+    const insecure = spaceEvidence({ securityGroups: [] });
+    const constrained = spaceEvidence({
+      securityGroups: [{ name: 'default', rulesCount: 2, running: true, hasPrivateCidr: true }],
+      spaceQuota: { totalMemoryMb: 4000 },
+    });
+
+    expect(find(await assessSpace(insecure), 'space.security-groups')).toBe('warn');
+    expect(find(await assessSpace(constrained), 'space.security-groups')).toBe('info');
+    expect(find(await assessSpace(constrained), 'space.blue-green-headroom')).toBe('warn');
   });
 });

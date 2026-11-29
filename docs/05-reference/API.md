@@ -151,16 +151,19 @@ Snapshot shape: `CfSnapshot` with `schemaVersion: 1`, `app`, optional
 
 ## Dev users and health
 
-| Export                                    | Type                                    | Description                            |
-| ----------------------------------------- | --------------------------------------- | -------------------------------------- |
-| `listMockedUsers(cds)`                    | `(...) => DevUser[]`                    | Read `cds.requires.auth.users`.        |
-| `findDevUser(cds, id)`                    | `(...) => DevUser \| undefined`         | Find one user.                         |
-| `isDevProfile(cds)`                       | `(...) => boolean`                      | Fail-closed profile check.             |
-| `createDevUsersMiddleware(cds, options?)` | `(...) => RequestHandler`               | Cookie-to-Basic middleware and picker. |
-| `installDevUsers(cds, app, options?)`     | `(...) => boolean`                      | Install when allowed.                  |
-| `createHealthHandler(cds)`                | `(...) => RequestHandler`               | Project report handler.                |
-| `installHealthEndpoint(cds, app, config)` | `(...) => boolean`                      | Install when allowed.                  |
-| `scanProject(root, options?)`             | `(...) => Promise<ProjectHealthReport>` | i18n, model, memory and bindings.      |
+| Export                                    | Type                                    | Description                                     |
+| ----------------------------------------- | --------------------------------------- | ----------------------------------------------- |
+| `listMockedUsers(cds)`                    | `(...) => DevUser[]`                    | Read `cds.requires.auth.users`.                 |
+| `findDevUser(cds, id)`                    | `(...) => DevUser \| undefined`         | Find one user.                                  |
+| `isDevProfile(cds)`                       | `(...) => boolean`                      | Fail-closed profile check.                      |
+| `createDevUsersMiddleware(cds, options?)` | `(...) => RequestHandler`               | Cookie-to-Basic middleware and picker.          |
+| `installDevUsers(cds, app, options?)`     | `(...) => boolean`                      | Install when allowed.                           |
+| `createHealthHandler(cds)`                | `(...) => RequestHandler`               | Project report handler.                         |
+| `installHealthEndpoint(cds, app, config)` | `(...) => boolean`                      | Install when allowed.                           |
+| `scanProject(root, options?)`             | `(...) => Promise<ProjectHealthReport>` | i18n, model, memory, bindings and local checks. |
+| `runLocalChecks(root, options?)`          | `(...) => LocalCheck[]`                 | XS/MTA/Node project heuristics.                 |
+| `createReadinessHandler(cds)`             | `(...) => RequestHandler`               | Opt-in `{ status }` readiness route.            |
+| `installReadinessEndpoint(cds, app, cfg)` | `(...) => boolean`                      | Install when `readinessEndpoint` is set.        |
 
 Constants: `DEV_USER_COOKIE`, `ANONYMOUS_USER`, `USERS_ENDPOINT`,
 `LOGOUT_ENDPOINT`.
@@ -205,13 +208,14 @@ Types: `LogRule`, `LogClassification`, `RtrEntry`, `TimelineEntry`,
 
 ## Configuration
 
-| Field                      | Type                           | Default               | Behaviour                      |
-| -------------------------- | ------------------------------ | --------------------- | ------------------------------ |
-| `enabled`                  | `boolean`                      | `true`                | Master switch.                 |
-| `devUsers`                 | `boolean`                      | `true`                | Dev user switcher.             |
-| `healthEndpoint`           | `string \| false`              | `/-/btp-health-check` | Project report route.          |
-| `memoryGuard`              | `boolean \| MemoryGuardConfig` | `false`               | Runtime sampler.               |
-| `exposeHealthInProduction` | `boolean`                      | `false`               | Health endpoint in production. |
+| Field                      | Type                           | Default               | Behaviour                        |
+| -------------------------- | ------------------------------ | --------------------- | -------------------------------- |
+| `enabled`                  | `boolean`                      | `true`                | Master switch.                   |
+| `devUsers`                 | `boolean`                      | `true`                | Dev user switcher.               |
+| `healthEndpoint`           | `string \| false`              | `/-/btp-health-check` | Project report route.            |
+| `readinessEndpoint`        | `string \| false`              | `false`               | Production-safe readiness route. |
+| `memoryGuard`              | `boolean \| MemoryGuardConfig` | `false`               | Runtime sampler.                 |
+| `exposeHealthInProduction` | `boolean`                      | `false`               | Health endpoint in production.   |
 
 Precedence: `BTP_HEALTH_CHECK_*` env → `cds.requires.btpHealthCheck` →
 `cds.btpHealthCheck` → defaults. Invalid values are ignored.

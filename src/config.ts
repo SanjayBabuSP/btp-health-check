@@ -27,6 +27,8 @@ export interface PluginConfig {
   devUsers: boolean;
   /** Dev endpoint for the project report, or false to disable it. */
   healthEndpoint: string | false;
+  /** Optional production-safe readiness endpoint, or false to disable it. */
+  readinessEndpoint: string | false;
   /** Runtime memory sampler. Off by default. */
   memoryGuard: boolean | MemoryGuardConfig;
   /** Allow the health endpoint when NODE_ENV is production. Defaults to false. */
@@ -37,6 +39,7 @@ export const DEFAULTS: Readonly<PluginConfig> = Object.freeze({
   enabled: true,
   devUsers: true,
   healthEndpoint: DEFAULT_HEALTH_ENDPOINT,
+  readinessEndpoint: false,
   memoryGuard: false,
   exposeHealthInProduction: false,
 });
@@ -112,6 +115,15 @@ function readConfigSection(value: unknown): Partial<PluginConfig> {
     section.healthEndpoint = value.healthEndpoint.trim();
   }
 
+  if (value.readinessEndpoint === false) {
+    section.readinessEndpoint = false;
+  } else if (
+    typeof value.readinessEndpoint === 'string' &&
+    value.readinessEndpoint.startsWith('/')
+  ) {
+    section.readinessEndpoint = value.readinessEndpoint.trim();
+  }
+
   if (typeof value.exposeHealthInProduction === 'boolean') {
     section.exposeHealthInProduction = value.exposeHealthInProduction;
   }
@@ -160,6 +172,7 @@ function readEnvironment(): Partial<PluginConfig> {
   const expose = readBoolean(process.env.BTP_HEALTH_CHECK_EXPOSE_HEALTH);
   const guard = readBoolean(process.env.BTP_HEALTH_CHECK_MEMORY_GUARD);
   const endpoint = process.env.BTP_HEALTH_CHECK_HEALTH_ENDPOINT;
+  const readiness = process.env.BTP_HEALTH_CHECK_READINESS_ENDPOINT;
 
   if (enabled !== undefined) {
     section.enabled = enabled;
@@ -181,6 +194,12 @@ function readEnvironment(): Partial<PluginConfig> {
     section.healthEndpoint = false;
   } else if (endpoint && endpoint.startsWith('/')) {
     section.healthEndpoint = endpoint;
+  }
+
+  if (readiness === 'off' || readiness === 'false') {
+    section.readinessEndpoint = false;
+  } else if (readiness && readiness.startsWith('/')) {
+    section.readinessEndpoint = readiness;
   }
 
   const interval = Number(process.env.BTP_HEALTH_CHECK_MEMORY_INTERVAL_MS);

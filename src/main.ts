@@ -211,3 +211,6 @@ export {
 export type { ReportFormat } from './report/render';
 export type { FindingStatus, Report, ReportFinding, ReportSummary } from './report/types';
 export { packageVersion } from './report/version';
+export { runLocalChecks } from './local/xs';
+export type { LocalCheck, LocalFinding } from './local/xs';
+export { createReadinessHandler, installReadinessEndpoint } from './health/readiness';

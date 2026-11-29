@@ -54,6 +54,13 @@ const APP_NEXT: Record<string, string[]> = {
     'btp-health-check cf timeline <app>',
   ],
   'app.project-bindings': ['btp-health-check scan <root> --format json'],
+  'app.staging': ['btp-health-check cf builds <app>'],
+  'app.tasks': ['btp-health-check cf tasks <app>'],
+  'app.cpu': ['btp-health-check cf app <app> --format json'],
+  'app.log-rate': ['btp-health-check cf app <app> --format json'],
+  'app.sidecars': ['btp-health-check cf sidecars <app>'],
+  'app.readiness': ['btp-health-check cf health-check <app>'],
+  'app.recent-change': ['btp-health-check cf timeline <app>', 'btp-health-check cf events <app>'],
 };
 const SPACE_NEXT: Record<string, string[]> = {
   'space.apps': ['btp-health-check cf apps'],
@@ -65,6 +72,8 @@ const SPACE_NEXT: Record<string, string[]> = {
   'space.unmapped-routes': ['btp-health-check cf routes'],
   'space.service-keys': ['btp-health-check cf service-keys <instance>'],
   'space.quota': ['btp-health-check cf quota'],
+  'space.security-groups': ['btp-health-check cf security-groups'],
+  'space.blue-green-headroom': ['btp-health-check cf quota'],
   'space.deep': ['btp-health-check space --deep --format json'],
 };
 const NON_SERVICE_REQUIRES = new Set([
@@ -111,6 +120,13 @@ export async function assessApp(
   checks.push(checkPlaintextSecrets(evidence));
   checks.push(checkDeployment(evidence));
   checks.push(checkProject(evidence, options));
+  checks.push(checkStaging(evidence));
+  checks.push(checkTasks(evidence));
+  checks.push(checkCpu(allStats));
+  checks.push(checkLogRate(allStats));
+  checks.push(checkSidecars(evidence, web));
+  checks.push(checkReadiness(webDetail, prod));
+  checks.push(checkRecentChange(evidence, now));
 
   return buildReport('app', evidence.target, checks, evidence.app.name, {
     app: evidence.app,
@@ -147,6 +163,8 @@ export async function assessSpace(
   checks.push(checkUnmappedRoutes(evidence));
   checks.push(checkServiceKeyHygiene(evidence));
   checks.push(checkSpaceQuota(evidence, appState));
+  checks.push(checkSpaceSecurityGroups(evidence));
+  checks.push(checkBlueGreen(evidence, appState));
   checks.push(await checkDeepAppChecks(evidence, options));
 
   return buildReport('space', evidence.target, checks, evidence.space.name, {
@@ -962,6 +980,246 @@ function checkProject(evidence: CfAppEvidence, options: CfAssessOptions): CfChec
   );
 }
 
+function checkStaging(evidence: CfAppEvidence): CfCheck {
+  const latest = (evidence.builds ?? [])[0];
+
+  if (!latest) {
+    return info('app.staging', 'Staging', 'No build record was found.');
+  }
+
+  if (latest.state === 'FAILED') {
+    return fail(
+      'app.staging',
+      'Staging failed',
+      latest.error
+        ? `The latest build failed: ${latest.error}`
+        : 'The latest build failed without an error message.',
+      'Read the staging logs and fix the buildpack, dependency or staging memory/disk limit.',
+      {
+        guid: latest.guid,
+        state: latest.state,
+        error: latest.error,
+        stagingMemoryMb: latest.stagingMemoryMb,
+        stagingDiskMb: latest.stagingDiskMb,
+      }
+    );
+  }
+
+  if (/STAGING|PENDING/i.test(latest.state ?? '')) {
+    return info(
+      'app.staging',
+      'Staging',
+      `The latest build is ${latest.state}.`,
+      'Wait for staging to finish.'
+    );
+  }
+
+  return pass(
+    'app.staging',
+    'Staging',
+    `The latest build is ${latest.state ?? 'complete'}.`,
+    undefined,
+    {
+      guid: latest.guid,
+      state: latest.state,
+    }
+  );
+}
+
+function checkTasks(evidence: CfAppEvidence): CfCheck {
+  const tasks = evidence.tasks ?? [];
+  const failed = tasks.filter((task) => task.state === 'FAILED');
+  const running = tasks.filter((task) => /RUNNING|PENDING|CANCELING/i.test(task.state ?? ''));
+
+  if (failed.length > 0) {
+    return fail(
+      'app.tasks',
+      'App tasks',
+      `${failed.length} task(s) failed: ${failed.map((task) => task.name ?? task.guid).join(', ')}.`,
+      'Read the task output and fix the deploy/migration command before restarting the app.',
+      {
+        tasks: failed.map((task) => ({
+          name: task.name,
+          failureReason: task.failureReason,
+          createdAt: task.createdAt,
+        })),
+      }
+    );
+  }
+
+  if (running.length > 0) {
+    return info(
+      'app.tasks',
+      'App tasks',
+      `${running.length} task(s) are pending or running.`,
+      'Wait for the task to finish before restarting the app.'
+    );
+  }
+
+  return pass('app.tasks', 'App tasks', 'No failed tasks were found.');
+}
+
+function checkCpu(stats: CfProcessStats[]): CfCheck {
+  const samples = stats
+    .map((entry) => ({
+      index: entry.index,
+      cpu: entry.cpuPercent,
+      entitlement: entry.cpuEntitlementPercent,
+    }))
+    .filter((entry) => entry.cpu !== undefined || entry.entitlement !== undefined);
+  const high = samples.filter(
+    (entry) =>
+      (entry.entitlement ?? 0) > 100 || ((entry.entitlement ?? 0) === 0 && (entry.cpu ?? 0) > 90)
+  );
+
+  if (high.length > 0) {
+    return warn(
+      'app.cpu',
+      'CPU pressure',
+      `${high.length} instance(s) are above the CPU threshold.`,
+      'Inspect the event loop and scale instances or the process memory/CPU entitlement.',
+      { instances: samples }
+    );
+  }
+
+  if (samples.length === 0) {
+    return info('app.cpu', 'CPU pressure', 'No CPU stats are available.');
+  }
+
+  return pass('app.cpu', 'CPU pressure', 'CPU usage is within the threshold.', undefined, {
+    instances: samples,
+  });
+}
+
+function checkLogRate(stats: CfProcessStats[]): CfCheck {
+  const samples = stats
+    .map((entry) => ({
+      index: entry.index,
+      rate: entry.logRateBytesPerSecond,
+      limit: entry.logRateLimitBytesPerSecond,
+    }))
+    .filter(
+      (entry): entry is { index: number; rate: number; limit: number } =>
+        typeof entry.rate === 'number' && typeof entry.limit === 'number' && entry.limit > 0
+    );
+  const high = samples.filter((entry) => entry.rate / entry.limit >= 0.8);
+
+  if (high.length > 0) {
+    return warn(
+      'app.log-rate',
+      'Log rate',
+      `${high.length} instance(s) use at least 80% of the log rate limit.`,
+      'Reduce noisy logging or raise the log rate limit; log lines may be dropped.',
+      { instances: samples }
+    );
+  }
+
+  if (samples.length === 0) {
+    return info('app.log-rate', 'Log rate', 'No log-rate stats are available.');
+  }
+
+  return pass('app.log-rate', 'Log rate', 'Log rate is within the threshold.', undefined, {
+    instances: samples,
+  });
+}
+
+function checkSidecars(evidence: CfAppEvidence, web: CfProcessResource | undefined): CfCheck {
+  const sidecars = evidence.sidecars ?? [];
+  const total = sidecars.reduce((sum, sidecar) => sum + (sidecar.memoryInMb ?? 0), 0);
+  const details = {
+    totalMemoryMb: total,
+    processMemoryMb: web ? web.memoryInMb * web.instances : undefined,
+    sidecars: sidecars.map((sidecar) => ({ name: sidecar.name, memoryInMb: sidecar.memoryInMb })),
+  };
+
+  if (sidecars.length === 0) {
+    return pass('app.sidecars', 'Sidecars', 'No sidecars are attached.');
+  }
+
+  if (web && total >= web.memoryInMb * 0.5) {
+    return warn(
+      'app.sidecars',
+      'Sidecars',
+      `Sidecars use ${total} MB, which is a large share of the ${web.memoryInMb * web.instances} MB app memory.`,
+      'Include sidecar memory when sizing the app and the space quota.',
+      details
+    );
+  }
+
+  return info(
+    'app.sidecars',
+    'Sidecars',
+    `${sidecars.length} sidecar(s) use ${total} MB in total.`,
+    'Include sidecar memory when sizing the app and the space quota.',
+    details
+  );
+}
+
+function checkReadiness(web: CfProcessResource | undefined, prod: boolean): CfCheck {
+  if (!web || web.readinessHealthCheck?.type !== undefined) {
+    return pass('app.readiness', 'Readiness check', 'A readiness check is configured.');
+  }
+
+  if (prod && web.instances > 1) {
+    return info(
+      'app.readiness',
+      'Readiness check',
+      'The multi-instance web process has no readiness health check.',
+      'Add a readiness check so traffic is not routed to a starting instance.',
+      { instances: web.instances }
+    );
+  }
+
+  return pass('app.readiness', 'Readiness check', 'No readiness check is configured.');
+}
+
+function checkRecentChange(evidence: CfAppEvidence, now: Date): CfCheck {
+  const events = evidence.auditEvents ?? [];
+  const crashes = (evidence.crashEvents ?? [])
+    .map((event) => event.createdAt)
+    .filter((value) => value.length > 0)
+    .sort();
+  const latestCrash = crashes.at(-1);
+
+  if (!latestCrash) {
+    return pass('app.recent-change', 'Recent change', 'No crash window to correlate.');
+  }
+
+  const crashTime = new Date(latestCrash).getTime();
+  const changes = events.filter((event) => {
+    if (!/update|restage|start|stop|bind|unbind|deploy/i.test(event.type)) {
+      return false;
+    }
+
+    const time = new Date(event.createdAt).getTime();
+    return Number.isFinite(time) && time <= crashTime && crashTime - time <= 30 * 60000;
+  });
+
+  if (changes.length > 0) {
+    return warn(
+      'app.recent-change',
+      'Recent change',
+      `${changes.length} change event(s) happened within 30 minutes before the latest crash.`,
+      'Correlate the change with the crash and consider rolling it back.',
+      {
+        crashAt: latestCrash,
+        changes: changes.map((event) => ({ type: event.type, at: event.createdAt })),
+      }
+    );
+  }
+
+  return pass(
+    'app.recent-change',
+    'Recent change',
+    'No change event precedes the crash window.',
+    undefined,
+    {
+      crashAt: latestCrash,
+      now: now.toISOString(),
+    }
+  );
+}
+
 function checkSpaceApps(
   evidence: CfSpaceEvidence,
   states: Map<string, string | undefined>,
@@ -1198,6 +1456,86 @@ function checkSpaceServiceOperations(evidence: CfSpaceEvidence): CfCheck {
     'space.service-ops',
     'Service operations',
     'No failed service operations were found.'
+  );
+}
+
+function checkSpaceSecurityGroups(evidence: CfSpaceEvidence): CfCheck {
+  const groups = evidence.securityGroups ?? [];
+  const running = groups.filter((group) => group.running === true);
+
+  if (running.length === 0) {
+    return warn(
+      'space.security-groups',
+      'Security groups',
+      'The space has no running security groups.',
+      'Attach the required egress security groups; otherwise outbound calls can fail.',
+      { groups: groups.map((group) => group.name) }
+    );
+  }
+
+  if (running.some((group) => group.hasPrivateCidr === true)) {
+    return info(
+      'space.security-groups',
+      'Security groups',
+      'At least one running security group allows a private CIDR.',
+      'If a backend call still fails, check the exact host, port and protocol.',
+      { groups: running.map((group) => ({ name: group.name, rules: group.rulesCount })) }
+    );
+  }
+
+  return pass(
+    'space.security-groups',
+    'Security groups',
+    `${running.length} running group(s) exist.`
+  );
+}
+
+function checkBlueGreen(
+  evidence: CfSpaceEvidence,
+  appState: Map<string, string | undefined>
+): CfCheck {
+  const total = evidence.spaceQuota?.totalMemoryMb;
+
+  if (!total) {
+    return info(
+      'space.blue-green-headroom',
+      'Blue-green headroom',
+      'No space memory quota is assigned.'
+    );
+  }
+
+  const appMemory = new Map<string, number>();
+
+  for (const process of evidence.processes) {
+    if (appState.get(process.appGuid ?? '') === 'STOPPED') {
+      continue;
+    }
+
+    const guid = process.appGuid ?? 'unknown';
+    appMemory.set(guid, (appMemory.get(guid) ?? 0) + process.instances * process.memoryInMb);
+  }
+
+  const used = [...appMemory.values()].reduce((sum, value) => sum + value, 0);
+  const largest = [...appMemory.values()].reduce((max, value) => Math.max(max, value), 0);
+  const headroom = Math.max(0, total - used);
+  const details = { usedMb: used, totalMb: total, headroomMb: headroom, largestAppMb: largest };
+
+  if (largest > 0 && headroom < largest) {
+    return warn(
+      'space.blue-green-headroom',
+      'Blue-green headroom',
+      `Only ${headroom} MB is free, but the largest app needs ${largest} MB. A blue-green deploy needs 2x.`,
+      'Free memory, raise the quota or use a rolling deploy.',
+      details
+    );
+  }
+
+  return pass(
+    'space.blue-green-headroom',
+    'Blue-green headroom',
+    `${headroom} MB is free.`,
+    undefined,
+    details
   );
 }
 

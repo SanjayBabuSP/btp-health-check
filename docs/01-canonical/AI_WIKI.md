@@ -92,6 +92,8 @@ All tools are read-only and redact secrets by default.
 | i18n extraction       | `src/i18n/check.ts` / `src/i18n/properties.ts`   |
 | Dev user switching    | `src/dev-users/middleware.ts`                    |
 | Health endpoint       | `src/health/endpoint.ts`                         |
+| Local project checks  | `src/local/xs.ts`                                |
+| Readiness endpoint    | `src/health/readiness.ts`                        |
 | CLI options           | `src/cli.ts`                                     |
 | Plugin configuration  | `src/config.ts`                                  |
 | Public exports        | `src/main.ts` / `src/index.ts`                   |
@@ -185,8 +187,17 @@ message}`; `src/logs/classify.ts` is a declarative rule table (OOM, module,
   (including continuations and escapes) and `.csv` text bundles under `i18n/` or
   `_i18n/`. Missing, unused, duplicate, extra and empty keys are reported with
   file/line.
-- **Health endpoint** — combines i18n, model summary, runtime memory and a
-  redacted binding summary. It never fetches destination content or tokens.
+- **Health endpoint** — combines i18n, model summary, runtime memory, a redacted
+  binding summary and the local XS/MTA/Node checks. It never fetches
+  destination content or tokens. The optional `readinessEndpoint` runs
+  `SELECT 1` through `cds.db`, fails closed and returns only `{ status }` with
+  status 200/503.
+- **New checks** — app staging/tasks/CPU/log-rate/sidecars/readiness/recent
+  change and space security-groups/blue-green headroom are pure functions over
+  the evidence. `src/local/xs.ts` adds `local.xs-security-roles`,
+  `local.xs-app-destinations`, `local.xs-app-auth`,
+  `local.mta-cds-requires` and `local.node-engine`; they are heuristics and
+  documented as such.
 - **Report envelope** — `src/report/` is an output layer, not a replacement for
   the typed tools. `fromCfAssessment`, `fromDestinationReport`,
   `fromI18nReport`, `fromDiffReport`, `fromDriftReport`, `fromMemoryAnalysis`,
@@ -360,6 +371,21 @@ npm run check:package
 Are the Types Wrong.
 
 ## 9. Change ledger
+
+### 2026-11-29 — Phase 4: staging, tasks, CPU, local XS/MTA and readiness
+
+- App evidence now includes builds, tasks, sidecars and all-type audit events;
+  space evidence includes security groups.
+- Added `app.staging`, `app.tasks`, `app.cpu`, `app.log-rate`, `app.sidecars`,
+  `app.readiness`, `app.recent-change`, `space.security-groups` and
+  `space.blue-green-headroom`.
+- Added `src/local/xs.ts` with five local checks, included in `scanProject`,
+  the health endpoint and the v1 envelope.
+- Added the opt-in `readinessEndpoint` config/plugin route; it checks `SELECT 1`
+  and returns only `{ status }`.
+- Regression tests: `test/unit/cf-assess.test.ts` (new CF checks),
+  `test/unit/local.test.ts`, `test/unit/readiness.test.ts` and
+  `test/unit/health.test.ts`.
 
 ### 2026-11-29 — Phase 3: structured logs, timeline and doctor
 

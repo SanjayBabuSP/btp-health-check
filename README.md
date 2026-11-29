@@ -191,7 +191,9 @@ offline analysis.
 `app` is a read-only, one-shot assessment of a deployed app: state, instances,
 process stats, memory/disk usage, crash classes, heap-vs-quota, health check,
 `NODE_ENV`, Node.js end of life, stack, SSH, bindings, service operations,
-routes (optionally probed), plaintext secret names and the latest deployment.
+routes (optionally probed), plaintext secret names, staging builds, failed
+tasks, CPU/log-rate pressure, sidecars, readiness and changes before a crash.
+The latest deployment is included as well.
 
 ```bash
 npx btp-health-check app my-app
@@ -351,10 +353,12 @@ auth middleware. It is disabled when `NODE_ENV=production`, when
 | `healthEndpoint`           | `string \| false`   | `/-/btp-health-check` | Project report endpoint.                                                                    |
 | `memoryGuard`              | `boolean \| object` | `false`               | Runtime sampler; object accepts `intervalMs`, `warnAt`, `heapSnapshot`, `heapSnapshotPath`. |
 | `exposeHealthInProduction` | `boolean`           | `false`               | Allow the health endpoint in production.                                                    |
+| `readinessEndpoint`        | `string \| false`   | `false`               | Opt-in production-safe readiness route; returns only `{ status }`.                          |
 
 Environment overrides: `BTP_HEALTH_CHECK_ENABLED`, `BTP_HEALTH_CHECK_DEV_USERS`,
 `BTP_HEALTH_CHECK_HEALTH_ENDPOINT`, `BTP_HEALTH_CHECK_MEMORY_GUARD`,
-`BTP_HEALTH_CHECK_MEMORY_INTERVAL_MS` and `BTP_HEALTH_CHECK_EXPOSE_HEALTH`.
+`BTP_HEALTH_CHECK_MEMORY_INTERVAL_MS`, `BTP_HEALTH_CHECK_EXPOSE_HEALTH` and
+`BTP_HEALTH_CHECK_READINESS_ENDPOINT`.
 
 Precedence: environment → `cds.requires.btpHealthCheck` → `cds.btpHealthCheck` →
 defaults. Invalid sections and values are ignored.
@@ -409,6 +413,11 @@ The package root exposes all tools and types. CAP loads the plugin through
 | Weekly space hygiene                                         | `btp-health-check space --format markdown`                                      |
 | Broken OData contract                                        | `btp-health-check odata old.xml new.xml --fail-on breaking`                     |
 | Missing translations                                         | `btp-health-check i18n . --langs de,fr`                                         |
+
+Local project checks in `scan` cover `xs-security.json` scopes,
+`xs-app.json` route destinations/authentication/CSRF, MTA ↔ `cds.requires`
+mismatches and Node.js engine EOL ranges. They are heuristics and never write
+files.
 
 ## Development
 
