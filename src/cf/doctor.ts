@@ -19,7 +19,8 @@ export interface RootCauseCandidate {
 export function rankRootCauses(
   findings: ReportFinding[],
   timeline: TimelineEntry[],
-  memory?: MemoryAnalysis
+  memory?: MemoryAnalysis,
+  now: Date = new Date()
 ): RootCauseCandidate[] {
   const actionable = findings.filter(
     (finding) => finding.status === 'fail' || finding.status === 'warn'
@@ -34,7 +35,7 @@ export function rankRootCauses(
     const score =
       (finding.status === 'fail' ? 100 : 50) +
       confidenceBonus(finding.confidence) +
-      recencyBonus(latestTimestamp(finding.evidence) ?? latestTimeline) +
+      recencyBonus(latestTimestamp(finding.evidence) ?? latestTimeline, now) +
       (hasRecentChange && isCrashEvidence(finding.id) ? 40 : 0) +
       (memory !== undefined &&
       memory.verdict !== undefined &&
@@ -83,12 +84,12 @@ function confidenceBonus(confidence: ReportFinding['confidence']): number {
   return confidence === 'medium' ? 10 : 0;
 }
 
-function recencyBonus(at: string | undefined): number {
+function recencyBonus(at: string | undefined, now: Date): number {
   if (!at) {
     return 0;
   }
 
-  const age = Date.now() - new Date(at).getTime();
+  const age = now.getTime() - new Date(at).getTime();
 
   if (!Number.isFinite(age) || age < 0) {
     return 0;

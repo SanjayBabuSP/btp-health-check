@@ -3,6 +3,9 @@
 import { Command, CommanderError, Option } from 'commander';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { auditCapProject } from './audit/scan';
+import { renderAuditHtml, renderAuditMarkdown, renderAuditText } from './audit/render';
+import { AUDIT_CATEGORY_IDS, type AuditCategoryId } from './audit/types';
 import { listMockedUsers, type DevUser } from './dev-users/users';
 import { diagnoseDestination } from './destination/diagnose';
 import { renderDestinationReport } from './destination/render';
@@ -43,6 +46,7 @@ import { scanProject } from './health/project';
 import type { CdsRuntime } from './types';
 import { errorMessage, isRecord } from './utils';
 import {
+  fromAuditReport,
   fromCfAssessment,
   fromDestinationReport,
   fromDiffReport,
@@ -145,6 +149,13 @@ interface ScanOptions extends OutputOptions {
   space?: string;
   from?: string;
   env?: CfEnvironment;
+}
+
+interface AuditCliOptions extends OutputOptions {
+  format?: string;
+  failOn?: 'fail' | 'warn' | 'none';
+  minScore?: string;
+  category?: string;
 }
 
 interface AppOptions extends OutputOptions {
@@ -672,6 +683,52 @@ program
     });
   });
 
+program
+  .command('audit')
+  .description(
+    'Audit a CAP project against SAP Node.js best practices and score it like Lighthouse.'
+  )
+  .argument('[root]', 'CAP project root', '.')
+  .option('--format <format>', 'text, json, markdown, html, sarif or llm', 'text')
+  .option('--fail-on <threshold>', 'fail, warn or none', 'fail')
+  .option('--min-score <score>', 'fail when the overall score is below 0-100')
+  .option('--category <list>', 'comma-separated categories to run')
+  .option('--output <file>')
+  .action(async (root: string | undefined, options: AuditCliOptions) => {
+    await run(async () => {
+      const format = parseCommandFormat(options.format, [
+        'text',
+        'json',
+        'markdown',
+        'html',
+        'sarif',
+        'llm',
+      ]);
+      const threshold = parseAuditThreshold(options.failOn);
+      const minScore = parseMinScore(options.minScore);
+      const report = auditCapProject(root ?? '.', {
+        categories: parseAuditCategories(options.category),
+      });
+      const envelope = fromAuditReport(report);
+      emit(
+        renderCommandReport(envelope, format, {
+          text: renderAuditText(report),
+          markdown: renderAuditMarkdown(report),
+          html: renderAuditHtml(report),
+        }),
+        options.output
+      );
+
+      if (
+        (report.status === 'fail' && threshold !== 'none') ||
+        (report.status === 'warn' && threshold === 'warn') ||
+        (minScore !== undefined && report.score < minScore)
+      ) {
+        process.exitCode = EXIT_FINDINGS;
+      }
+    });
+  });
+
 function injectAlias(argv: string[]): void {
   const invoked = path.basename(argv[1] ?? '', path.extname(argv[1] ?? ''));
   const aliases: Record<string, string> = {
@@ -1068,6 +1125,55 @@ function resolveDeprecatedFormat(
   }
 
   return parseCommandFormat(value, allowed);
+}
+
+function parseAuditCategories(value: string | undefined): AuditCategoryId[] | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  const categories = value
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean) as AuditCategoryId[];
+
+  if (categories.length === 0) {
+    return undefined;
+  }
+
+  const unknown = categories.filter((category) => !AUDIT_CATEGORY_IDS.includes(category));
+
+  if (unknown.length > 0) {
+    throw new Error(
+      `Unknown audit categor${unknown.length === 1 ? 'y' : 'ies'} "${unknown.join(
+        ', '
+      )}". Use ${AUDIT_CATEGORY_IDS.join(', ')}.`
+    );
+  }
+
+  return categories;
+}
+
+function parseAuditThreshold(value: string | undefined): 'fail' | 'warn' | 'none' {
+  if (value === undefined || value === 'fail' || value === 'warn' || value === 'none') {
+    return value ?? 'fail';
+  }
+
+  throw new Error(`Unknown audit threshold "${value}". Use fail, warn or none.`);
+}
+
+function parseMinScore(value: string | undefined): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  const score = Number(value);
+
+  if (!Number.isInteger(score) || score < 0 || score > 100) {
+    throw new Error(`Invalid --min-score "${value}". Use an integer from 0 to 100.`);
+  }
+
+  return score;
 }
 
 function thresholdReached(

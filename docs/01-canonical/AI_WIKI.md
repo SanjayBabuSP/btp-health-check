@@ -21,9 +21,9 @@ same change.
 `btp-health-check` is an all-in-one diagnostic package for SAP BTP, CAP and
 Cloud Foundry developers. It is published on npm as
 `@sanjay-sde/btp-health-check`; the tool, CLI bins, report `tool` value, schema
-`const`, CDS config key and log namespace stay `btp-health-check`. It turns six
-recurring debugging jobs into one npm package with a CLI, a typed library and a
-development-only CAP plugin:
+`const`, CDS config key and log namespace stay `btp-health-check`. It turns
+recurring debugging and quality jobs into one npm package with a CLI, a typed
+library and a development-only CAP plugin:
 
 | Tool                   | Family       | Responsibility                              |
 | ---------------------- | ------------ | ------------------------------------------- |
@@ -33,9 +33,11 @@ development-only CAP plugin:
 | `cf-env-drift`         | platform/CF  | environment, bindings, routes, destinations |
 | `cds-i18n-check`       | static       | translation bundle consistency              |
 | `cds-dev-users`        | CAP dev loop | mocked user switching                       |
+| `audit`                | static       | CAP best-practice score and fixes           |
 
 The Cloud Foundry assessment layer adds the `app`, `space` and `cf record`
 commands. They reuse the destination check shape and the same read-only rules.
+The audit layer adds a Lighthouse-style, credential-free CAP project score.
 
 Out of scope: writing BTP/CF configuration, storing or verifying credentials,
 replacing the Cloud SDK, mutating destinations, and replacing runtime libraries.
@@ -48,7 +50,7 @@ All tools are read-only and redact secrets by default.
 | `cds-plugin.js`         | CAP auto-discovery entrypoint; loads `dist/cds-plugin.js`                        |
 | `src/cds-plugin.ts`     | CAP `bootstrap`/`served` wiring for dev users, health endpoint and memory guard  |
 | `src/index.ts`          | Plugin-facing exports (installers, user helpers, health scan)                    |
-| `src/main.ts`           | Public API barrel for all six tools                                              |
+| `src/main.ts`           | Public API barrel for all tools                                                  |
 | `src/cli.ts`            | Commander CLI and per-tool bin aliases                                           |
 | `src/config.ts`         | `PluginConfig`, defaults, validation, environment overrides                      |
 | `src/meta.ts`           | Tool name, config key, log namespace, default endpoint; npm name is package.json |
@@ -62,6 +64,7 @@ All tools are read-only and redact secrets by default.
 | `src/cf/inspect/`       | Read-only `cf` parity collectors, analyzers, inspector and text renderer         |
 | `src/cli/cf-inspect.ts` | Commander wiring for the `cf <command>` parity group                             |
 | `src/i18n/`             | Properties/CSV parsing, source scanning, checker, renderer                       |
+| `src/audit/`            | CAP project discovery, best-practice checks, scoring and HTML/text renderers     |
 | `src/dev-users/`        | Mocked user model and Express middleware                                         |
 | `src/health/`           | Project scan and `/-/btp-health-check` endpoint                                  |
 | `src/report/`           | Versioned report envelope, adapters, JSON/SARIF/LLM renderers                    |
@@ -87,6 +90,9 @@ All tools are read-only and redact secrets by default.
 | CF report formats     | `src/cf/render.ts`                               |
 | CF parity collectors  | `src/cf/inspect/`                                |
 | CF parity CLI         | `src/cli/cf-inspect.ts`                          |
+| CAP audit checks      | `src/audit/checks/`                              |
+| CAP audit scoring     | `src/audit/score.ts`                             |
+| CAP audit renderers   | `src/audit/render.ts`                            |
 | Report envelope       | `src/report/types.ts`                            |
 | Envelope adapters     | `src/report/adapters.ts`                         |
 | SARIF/LLM renderers   | `src/report/render.ts`                           |
@@ -201,8 +207,15 @@ message}`; `src/logs/classify.ts` is a declarative rule table (OOM, module,
   `local.xs-app-destinations`, `local.xs-app-auth`,
   `local.mta-cds-requires` and `local.node-engine`; they are heuristics and
   documented as such.
+- **CAP audit** — `src/audit/` loads a CAP project without importing `@sap/cds`,
+  runs deterministic checks in six weighted categories, and scores applicable
+  checks (`pass=1`, `warn=0.5`, `fail=0`; `info`/`skip` excluded). It reuses the
+  Node.js EOL table, never writes to the project and never makes network calls.
+  `renderAuditText/Markdown/Html` are native renderers; `fromAuditReport` puts
+  `score`, `categories`, `project` and `source` into `data`. The check catalog is
+  `docs/05-reference/AUDIT.md`.
 - **Report envelope** — `src/report/` is an output layer, not a replacement for
-  the typed tools. `fromCfAssessment`, `fromDestinationReport`,
+  the typed tools. `fromAuditReport`, `fromCfAssessment`, `fromDestinationReport`,
   `fromI18nReport`, `fromDiffReport`, `fromDriftReport`, `fromMemoryAnalysis`,
   `fromProjectHealth` and `fromUsers` map native reports into one v1 shape with
   stable finding IDs, statuses (`pass/warn/fail/info/skip`), cause, fix, docs,
@@ -254,9 +267,10 @@ same rule, and destination `authTokens` values are hidden unless
 | `space`        | —                      | 1 on `--fail-on fail` (default) or `warn`                |
 | `cf <command>` | —                      | 1 on findings at `--fail-on` (default `fail`)            |
 | `cf record`    | —                      | 1 when recording fails                                   |
+| `audit`        | —                      | 1 on `--fail-on` findings or score below `--min-score`   |
 
 Every report command accepts `--format text|json|markdown|sarif|llm` and
-`--output <file>`; drift additionally accepts `html`. Text and Markdown keep
+`--output <file>`; drift and audit additionally accept `html`. Text and Markdown keep
 the native renderers. JSON is the v1 envelope described in §3, SARIF 2.1.0
 includes file/line locations where available, and `llm` is compact Markdown
 capped at 6000 characters. `memory`, `users` and `scan` keep a hidden `--json`
@@ -277,7 +291,8 @@ option.
 
 `app` flags: `--format`, `--fail-on fail|warn`, `--env dev|qa|prod`,
 `--project .`, `--probe`, `--from <bundle>`, `--space <name>`. `space` adds
-`--deep`. `cf <command>` covers target, whoami, apps, app, env, events, logs, services,
+`--deep`. `audit` flags: `--format`, `--fail-on fail|warn|none`,
+`--min-score 0-100`, `--category <list>` and `--output`. `cf <command>` covers target, whoami, apps, app, env, events, logs, services,
 service, service-keys, routes, tasks, builds, droplets, packages, revisions,
 sidecars, manifest, health-check, stacks, buildpacks, security-groups, quota,
 marketplace and get. `cf record <app> --out <dir>` writes redacted JSON plus
@@ -312,7 +327,7 @@ loads destination/connectivity/XSUAA credentials from the deployed app through
 - `src/cf/node-eol.json` is imported by `src/cf/node-eol.ts`; TypeScript copies
   imported JSON to `dist/`. It carries the source URL and checked date.
 - `scripts/verify-package.mjs` checks the CLI, API exports, bin names and CAP
-  subpath, plus the new CF assessment exports. `scripts/check-publishable.mjs` blocks template metadata and
+  subpath, plus the CF assessment and audit exports. `scripts/check-publishable.mjs` blocks template metadata and
   `YOUR_ORG` placeholders. `scripts/check-pack-size.mjs` enforces a 300 KB
   tarball budget (currently ~60 KB).
 
@@ -329,8 +344,11 @@ New regression tests are named after the review finding in the test title:
 `F4: uses the remote process command, not the CLI execArgv`,
 `F5: exit 134 is a V8 heap OOM and exit 137 is a container OOM`,
 `F8: suggest uses the observed peak instead of a fixed multiplier`.
-`test/unit/cf-record.test.ts` asserts that every recorded path is allow-listed
-and that the bundle contains no JWT, PEM, client secret or URL credentials.
+`test/unit/audit.test.ts` covers the clean and failing CAP fixtures, category
+filtering, weighted score math, text/Markdown/HTML escaping and the non-CAP
+rejection. `test/unit/cf-record.test.ts` asserts that every recorded path is
+allow-listed and that the bundle contains no JWT, PEM, client secret or URL
+credentials.
 `test/unit/utils.test.ts` covers opaque bearer/basic/api-key redaction, the
 extended secret-name patterns, and JWT/PEM redaction that keeps log evidence.
 `test/unit/cf-client.test.ts` covers the CLI argument allow-list, traversal and
@@ -377,6 +395,36 @@ npm run check:package
 Are the Types Wrong.
 
 ## 9. Change ledger
+
+### 2026-12-13 — CAP best-practices audit and date-stable timeline/doctor
+
+- Added `btp-health-check audit [root]`, a read-only Lighthouse-style CAP
+  audit against `https://cap.cloud.sap/docs/node.js/best-practices`. Six
+  weighted categories (dependencies 20, security 25, availability 15, error
+  handling 15, data correctness 15, project hygiene 10) and 25 checks produce a
+  0–100 score and actionable findings with CAP docs links.
+- Added `src/audit/` project discovery, dependency/security/availability/error/
+  data/hygiene checks, weighted scoring, text/Markdown/self-contained HTML
+  renderers, `fromAuditReport` and the `auditCapProject` API. The scan is
+  static, credential-free and network-free; `info`/`skip` findings do not affect
+  the score.
+- Added `--fail-on fail|warn|none`, `--min-score`, `--category`, `--format html`
+  and the normal v1 envelope/`data.score` output. The check catalog is
+  `docs/05-reference/AUDIT.md`.
+- Fixed date-dependent timeline/doctor behaviour exposed by the 2026-12-13 test
+  run: `buildTimeline` now honours `options.now`, and `rankRootCauses` accepts an
+  injectable clock (used by `doctor`). This makes "change before crash" and
+  recency ranking deterministic in tests.
+- Made the health-scan test deterministic with the new `ProjectScanOptions`
+  `memorySample` injection, so coverage runs cannot fail because the test
+  process happens to be under memory pressure.
+- Gated the release canary/publish jobs on the repository variable
+  `NPM_TRUSTED_PUBLISHING=true`. This prevents every push from failing with
+  `ENEEDAUTH` before the npm trusted publisher for `release.yml` exists; the
+  release checklist documents the one-time `npm trust` and variable setup.
+- Regression tests: `test/unit/audit.test.ts`, audit coverage in
+  `test/unit/report.test.ts` and CLI smoke coverage in
+  `test/unit/cli-exit-codes.test.ts`.
 
 ### 2026-11-29 — npm scope migration to `@sanjay-sde`
 

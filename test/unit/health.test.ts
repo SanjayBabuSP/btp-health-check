@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DEFAULTS } from '../../src/config';
 import { installHealthEndpoint } from '../../src/health/endpoint';
 import { scanProject } from '../../src/health/project';
+import { sampleMemory } from '../../src/memory/analyze';
 import { createMockCds } from '../helpers/mock-cds';
 
 function project(files: Record<string, string> = {}): string {
@@ -27,7 +28,18 @@ describe('project health scan', () => {
     });
 
     try {
-      const report = await scanProject(root);
+      const report = await scanProject(root, {
+        memorySample: sampleMemory({
+          limitBytes: 1024 ** 3,
+          memoryUsage: () => ({
+            rss: 100 * 1024 ** 2,
+            heapUsed: 10 * 1024 ** 2,
+            heapTotal: 20 * 1024 ** 2,
+            external: 0,
+            arrayBuffers: 0,
+          }),
+        }),
+      });
 
       expect(report.tool).toBe('btp-health-check');
       expect(report.status).toBe('pass');

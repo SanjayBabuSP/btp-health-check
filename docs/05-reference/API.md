@@ -9,7 +9,7 @@
 
 | Entrypoint                                           | Purpose                                                                                                              |
 | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| package root                                         | Programmatic API for all six tools                                                                                   |
+| package root                                         | Programmatic API for all tools                                                                                       |
 | `@sanjay-sde/btp-health-check/plugin`                | Same API barrel                                                                                                      |
 | `@sanjay-sde/btp-health-check/cds-plugin`            | CAP auto-discovery, loads root `cds-plugin.js`                                                                       |
 | `@sanjay-sde/btp-health-check/cli`                   | Compiled CLI module                                                                                                  |
@@ -153,22 +153,41 @@ Snapshot shape: `CfSnapshot` with `schemaVersion: 1`, `app`, optional
 
 ## Dev users and health
 
-| Export                                    | Type                                    | Description                                     |
-| ----------------------------------------- | --------------------------------------- | ----------------------------------------------- |
-| `listMockedUsers(cds)`                    | `(...) => DevUser[]`                    | Read `cds.requires.auth.users`.                 |
-| `findDevUser(cds, id)`                    | `(...) => DevUser \| undefined`         | Find one user.                                  |
-| `isDevProfile(cds)`                       | `(...) => boolean`                      | Fail-closed profile check.                      |
-| `createDevUsersMiddleware(cds, options?)` | `(...) => RequestHandler`               | Cookie-to-Basic middleware and picker.          |
-| `installDevUsers(cds, app, options?)`     | `(...) => boolean`                      | Install when allowed.                           |
-| `createHealthHandler(cds)`                | `(...) => RequestHandler`               | Project report handler.                         |
-| `installHealthEndpoint(cds, app, config)` | `(...) => boolean`                      | Install when allowed.                           |
-| `scanProject(root, options?)`             | `(...) => Promise<ProjectHealthReport>` | i18n, model, memory, bindings and local checks. |
-| `runLocalChecks(root, options?)`          | `(...) => LocalCheck[]`                 | XS/MTA/Node project heuristics.                 |
-| `createReadinessHandler(cds)`             | `(...) => RequestHandler`               | Opt-in `{ status }` readiness route.            |
-| `installReadinessEndpoint(cds, app, cfg)` | `(...) => boolean`                      | Install when `readinessEndpoint` is set.        |
+| Export                                    | Type                                    | Description                                                                                    |
+| ----------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `listMockedUsers(cds)`                    | `(...) => DevUser[]`                    | Read `cds.requires.auth.users`.                                                                |
+| `findDevUser(cds, id)`                    | `(...) => DevUser \| undefined`         | Find one user.                                                                                 |
+| `isDevProfile(cds)`                       | `(...) => boolean`                      | Fail-closed profile check.                                                                     |
+| `createDevUsersMiddleware(cds, options?)` | `(...) => RequestHandler`               | Cookie-to-Basic middleware and picker.                                                         |
+| `installDevUsers(cds, app, options?)`     | `(...) => boolean`                      | Install when allowed.                                                                          |
+| `createHealthHandler(cds)`                | `(...) => RequestHandler`               | Project report handler.                                                                        |
+| `installHealthEndpoint(cds, app, config)` | `(...) => boolean`                      | Install when allowed.                                                                          |
+| `scanProject(root, options?)`             | `(...) => Promise<ProjectHealthReport>` | i18n, model, memory, bindings and local checks; `memorySample` injects a deterministic sample. |
+| `runLocalChecks(root, options?)`          | `(...) => LocalCheck[]`                 | XS/MTA/Node project heuristics.                                                                |
+| `createReadinessHandler(cds)`             | `(...) => RequestHandler`               | Opt-in `{ status }` readiness route.                                                           |
+| `installReadinessEndpoint(cds, app, cfg)` | `(...) => boolean`                      | Install when `readinessEndpoint` is set.                                                       |
 
 Constants: `DEV_USER_COOKIE`, `ANONYMOUS_USER`, `USERS_ENDPOINT`,
-`LOGOUT_ENDPOINT`.
+`LOGOUT_ENDPOINT`. `ProjectScanOptions` is `{ cds?, memorySample? }`.
+
+## CAP best-practices audit
+
+| Export                                | Type                         | Description                                      |
+| ------------------------------------- | ---------------------------- | ------------------------------------------------ |
+| `auditCapProject(root, options?)`     | `(...) => AuditReport`       | Read-only CAP project audit with weighted score. |
+| `resolveAuditCategories(categories?)` | `(...) => AuditCategoryId[]` | Validate and normalise a category filter.        |
+| `renderAuditText(report)`             | `(AuditReport) => string`    | Lighthouse-style terminal report.                |
+| `renderAuditMarkdown(report)`         | `(AuditReport) => string`    | Markdown category table and fixes.               |
+| `renderAuditHtml(report)`             | `(AuditReport) => string`    | Self-contained HTML report.                      |
+
+`AuditOptions`: `categories`, `now`. Types: `AuditReport`,
+`AuditCategoryResult`, `AuditCategoryDefinition`, `AuditCategoryId`,
+`AuditFinding`, `AuditFindingStatus`, `AuditCounts`, `AuditProjectSummary`.
+
+The report exposes `score` (0–100), `status`, `categories`, `findings`,
+`summary`, `project`, `warnings` and `durationMs`. `fromAuditReport` maps it to
+the v1 envelope with `data.score`, `data.categories`, `data.project` and
+`data.source`.
 
 ## Report envelope
 
@@ -176,6 +195,7 @@ Every CLI report command emits the same v1 envelope for `--format json`:
 
 | Export                                                                                         | Type              | Description                        |
 | ---------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------- |
+| `fromAuditReport(report, options?)`                                                            | `(...) => Report` | CAP audit to envelope.             |
 | `fromCfAssessment(report, options?)`                                                           | `(...) => Report` | App/space assessment to envelope.  |
 | `fromDestinationReport(report, options?)`                                                      | `(...) => Report` | Destination diagnosis to envelope. |
 | `fromI18nReport(report, options?)`                                                             | `(...) => Report` | i18n report to envelope.           |
@@ -195,15 +215,15 @@ Types: `FindingStatus`, `ReportFinding`, `ReportSummary`, `Report<TData>`,
 
 ## Logs, timeline and doctor
 
-| Export                                        | Type                            | Description                                         |
-| --------------------------------------------- | ------------------------------- | --------------------------------------------------- |
-| `parseLogLine(line)`, `parseLogLines(text)`   | functions                       | Structured `cf logs --recent` lines, redacted.      |
-| `sourceFamily(source)`                        | `(string) => string`            | `RTR`, `APP/PROC/WEB`, `APP/TASK/<name>`, …         |
-| `LOG_RULES`, `classifyLogs(lines)`            | constants/functions             | Declarative classifier rule table.                  |
-| `classificationToFinding(classification)`     | `(...) => ReportFinding`        | Rule match to finding, with destination delegation. |
-| `parseRtr`, `parseRtrLines`, `analyzeRtr`     | functions                       | Router 5xx, p95 latency and 401/403 analysis.       |
-| `createTimeline(input)`                       | `(...) => TimelineResult`       | Merge audit/build/droplet/task/process/log entries. |
-| `rankRootCauses(findings, timeline, memory?)` | `(...) => RootCauseCandidate[]` | Doctor candidate ranking.                           |
+| Export                                              | Type                            | Description                                         |
+| --------------------------------------------------- | ------------------------------- | --------------------------------------------------- |
+| `parseLogLine(line)`, `parseLogLines(text)`         | functions                       | Structured `cf logs --recent` lines, redacted.      |
+| `sourceFamily(source)`                              | `(string) => string`            | `RTR`, `APP/PROC/WEB`, `APP/TASK/<name>`, …         |
+| `LOG_RULES`, `classifyLogs(lines)`                  | constants/functions             | Declarative classifier rule table.                  |
+| `classificationToFinding(classification)`           | `(...) => ReportFinding`        | Rule match to finding, with destination delegation. |
+| `parseRtr`, `parseRtrLines`, `analyzeRtr`           | functions                       | Router 5xx, p95 latency and 401/403 analysis.       |
+| `createTimeline(input)`                             | `(...) => TimelineResult`       | Merge audit/build/droplet/task/process/log entries. |
+| `rankRootCauses(findings, timeline, memory?, now?)` | `(...) => RootCauseCandidate[]` | Doctor candidate ranking with injectable clock.     |
 
 Types: `LogRule`, `LogClassification`, `RtrEntry`, `TimelineEntry`,
 `TimelineInput`, `TimelineResult`, `RootCauseCandidate`.
@@ -230,6 +250,8 @@ Precedence: `BTP_HEALTH_CHECK_*` env → `cds.requires.btpHealthCheck` →
   Help and version exit `0`. CF errors use `friendlyCfError` (log in, resource
   not found, missing role).
 - `app`/`space` exit 1 on `--fail-on fail` (default) or `--fail-on warn`.
+- `audit` exits 1 on `--fail-on fail` (default), on `--fail-on warn` when a
+  warning exists, or when the score is below `--min-score`.
 - CLI JSON output is the v1 envelope (`schemaVersion: 1`), not the native
   report object. Text and Markdown keep the native renderers. `--json` is a
   hidden deprecated alias on `memory`, `users` and `scan` and prints a warning

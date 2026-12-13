@@ -15,7 +15,12 @@ export {
 export type { DevUser } from './dev-users/users';
 export { createHealthHandler, installHealthEndpoint } from './health/endpoint';
 export { scanProject } from './health/project';
-export type { HealthCheck, ModelSummary, ProjectHealthReport } from './health/project';
+export type {
+  HealthCheck,
+  ModelSummary,
+  ProjectHealthReport,
+  ProjectScanOptions,
+} from './health/project';
 export { getConfig, DEFAULTS } from './config';
 export type { MemoryGuardConfig, PluginConfig } from './config';
 export { CONFIG_KEY, DEFAULT_HEALTH_ENDPOINT, LOG_NAMESPACE, PLUGIN_NAME } from './meta';

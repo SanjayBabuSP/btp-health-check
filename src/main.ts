@@ -1,4 +1,17 @@
 export * from './index';
+export { auditCapProject, resolveCategories as resolveAuditCategories } from './audit/scan';
+export { renderAuditHtml, renderAuditMarkdown, renderAuditText } from './audit/render';
+export type {
+  AuditCategoryDefinition,
+  AuditCategoryId,
+  AuditCategoryResult,
+  AuditCounts,
+  AuditFinding,
+  AuditFindingStatus,
+  AuditOptions,
+  AuditProjectSummary,
+  AuditReport,
+} from './audit/types';
 export {
   diffMetadataXml,
   diffModels,
@@ -186,6 +199,7 @@ export type { ParsedCsv, ParsedProperties, PropertyEntry } from './i18n/properti
 export { renderI18nReport } from './i18n/render';
 export type { I18nFormat } from './i18n/render';
 export {
+  fromAuditReport,
   fromCfAssessment,
   fromDestinationReport,
   fromDiffReport,

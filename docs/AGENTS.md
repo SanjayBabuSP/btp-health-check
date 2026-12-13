@@ -6,15 +6,16 @@ code.
 
 ## Layout
 
-| Path                 | Purpose                            | Who owns it     |
-| -------------------- | ---------------------------------- | --------------- |
-| `docs/README.md`     | Index and reading order            | Maintainer      |
-| `docs/AGENTS.md`     | This rule file                     | Maintainer      |
-| `docs/01-canonical/` | Single source of truth (AI_WIKI)   | Code author     |
-| `docs/02-research/`  | Evidence, analysis, observations   | Research author |
-| `docs/03-plans/`     | Implementation plans               | Plan author     |
-| `docs/04-decisions/` | Historical decisions and rationale | Code author     |
-| `docs/05-reference/` | External/spec behaviour evidence   | Research author |
+| Path                           | Purpose                               | Who owns it     |
+| ------------------------------ | ------------------------------------- | --------------- |
+| `docs/README.md`               | Index and reading order               | Maintainer      |
+| `docs/AGENTS.md`               | This rule file                        | Maintainer      |
+| `docs/01-canonical/`           | Single source of truth (AI_WIKI)      | Code author     |
+| `docs/02-research/`            | Evidence, analysis, observations      | Research author |
+| `docs/03-plans/`               | Implementation plans                  | Plan author     |
+| `docs/04-decisions/`           | Historical decisions and rationale    | Code author     |
+| `docs/05-reference/`           | External/spec behaviour evidence      | Research author |
+| `docs/06-sap-community-blogs/` | SAP Community source PDFs and digests | Research author |
 
 Filenames are lowercase kebab-case. Dated working documents use
 `YYYY-MM-DD-slug.md` (for example `2026-11-28-new-lifecycle-hook.md`).

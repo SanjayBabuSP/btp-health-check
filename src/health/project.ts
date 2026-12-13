@@ -32,13 +32,19 @@ export interface ModelSummary {
   keysMissing: string[];
 }
 
+/** Options for the local project health scan. */
+export interface ProjectScanOptions {
+  cds?: CdsRuntime;
+  memorySample?: MemorySample;
+}
+
 /** Runs the local, credential-free checks used by the CAP health endpoint. */
 export async function scanProject(
   root: string,
-  options: { cds?: CdsRuntime } = {}
+  options: ProjectScanOptions = {}
 ): Promise<ProjectHealthReport> {
   const i18n = checkI18n({ root });
-  const sample = sampleMemory();
+  const sample = options.memorySample ?? sampleMemory();
   const memory = { sample, analysis: analyzeMemorySample(sample) };
   const model = summarizeModel(options.cds);
   const bindings = await summarizeBindings(root);

@@ -494,6 +494,7 @@ async function buildTimeline(
   }
 
   const timeline = createTimeline({
+    now: options.now,
     sinceHours,
     events,
     builds,
@@ -629,7 +630,7 @@ async function buildDoctor(
     ...(memory ? fromMemoryAnalysis(memory).findings : []),
     ...destinationFindings,
   ]);
-  const candidates = rankRootCauses(findings, timeline.entries, memory);
+  const candidates = rankRootCauses(findings, timeline.entries, memory, options.now);
   const top = candidates[0];
 
   if (top) {

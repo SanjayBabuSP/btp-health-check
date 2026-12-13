@@ -22,6 +22,8 @@ This is the entry point for humans and AI agents. Read in this order.
 - [`02-research/2026-11-28-cf-assessment-and-hardening.md`](02-research/2026-11-28-cf-assessment-and-hardening.md)
   — verified v3 endpoints, F1–F10 evidence, OOM classification and Node EOL
   data.
+- [`02-research/2026-12-13-sap-btp-hana-fiori-performance.md`](02-research/2026-12-13-sap-btp-hana-fiori-performance.md)
+  — thematic digest of BTP, HANA, Fiori, ABAP and Node.js performance sources.
 - [`02-research/_TEMPLATE.md`](02-research/_TEMPLATE.md) — template for new
   research notes. Dated notes use `YYYY-MM-DD-slug.md`.
 
@@ -51,12 +53,20 @@ This is the entry point for humans and AI agents. Read in this order.
 
 - [`05-reference/API.md`](05-reference/API.md) — exported API, defaults,
   configuration precedence and packaging contract.
+- [`05-reference/AUDIT.md`](05-reference/AUDIT.md) — CAP best-practice audit
+  checks, category weights, scoring, CLI contract and limitations.
 - [`05-reference/CF_ASSESSMENT.md`](05-reference/CF_ASSESSMENT.md) — every CF
   check ID, fix, docs anchor and permission.
 - [`05-reference/RELEASE.md`](05-reference/RELEASE.md) — first npm release
   checklist and deferred adoption work.
 - [`05-reference/_TEMPLATE.md`](05-reference/_TEMPLATE.md) — template for new
   reference notes.
+
+## 7. SAP Community blog digests
+
+- [`06-sap-community-blogs/sap-fiori-ui5-performance-guide.md`](06-sap-community-blogs/sap-fiori-ui5-performance-guide.md)
+  — launchpad, UI5 async loading, Gateway caching, sizing and CAP caching,
+  synthesised from the local SAP Community PDFs.
 
 ## Naming scheme
 

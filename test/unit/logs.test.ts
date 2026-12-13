@@ -207,7 +207,7 @@ describe('timeline and doctor ranking', () => {
       droplets: [],
       tasks: [],
     });
-    const ranked = rankRootCauses(findings, timeline.entries);
+    const ranked = rankRootCauses(findings, timeline.entries, undefined, NOW);
 
     expect(ranked[0]?.id).toBe('logs.oom-container');
     expect(ranked[0]?.confidence).toBe('high');

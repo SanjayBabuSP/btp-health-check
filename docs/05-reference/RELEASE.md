@@ -60,15 +60,34 @@ the release job fails with an explicit instruction instead of a misleading
 
    Do this only after the scoped package is confirmed on npm.
 
-5. Re-run the release workflow, or run **Actions → Release → Run workflow**
+5. After `npm trust` succeeds, set the repository variable
+   `NPM_TRUSTED_PUBLISHING=true`:
+
+   ```bash
+   gh variable set NPM_TRUSTED_PUBLISHING --body true
+   ```
+
+   The canary and release publish jobs are gated on this variable so a push to
+   `main` cannot fail every time with `ENEEDAUTH` before the trusted publisher
+   exists. Until it is set, the jobs skip cleanly.
+
+6. Re-run the release workflow, or run **Actions → Release → Run workflow**
    (manual dispatch), to publish with OIDC and provenance. The canary job stays
-   skipped until the scoped package exists.
+   skipped until the scoped package exists and the trusted-publisher variable is
+   enabled.
 
 The workflow intentionally does **not** set `registry-url` in
 `actions/setup-node`. That option writes a dummy `NODE_AUTH_TOKEN` into
 `~/.npmrc`; npm then uses that token instead of OIDC and the publish fails with
-a misleading `404`. Do not add `NODE_AUTH_TOKEN` or `NPM_TOKEN` secrets to the
-publish jobs.
+a misleading `404`/`ENEEDAUTH`. Do not add `NODE_AUTH_TOKEN` or `NPM_TOKEN`
+secrets to the publish jobs.
+
+If the canary job still fails with `ENEEDAUTH` after the variable is enabled,
+check the trusted-publisher fields on npmjs.com: the repository must be
+`SanjayBabuSP/btp-health-check`, the workflow filename must be exactly
+`release.yml`, and the publisher must allow `npm publish` (not only stage
+publish). Run `npm trust list @sanjay-sde/btp-health-check` after `npm login`
+to inspect the configured relationships.
 
 ## Before publishing
 
@@ -97,6 +116,8 @@ publish jobs.
 - [ ] Publish `@sanjay-sde/btp-health-check` with provenance through the
       existing release-please OIDC workflow after the scope migration
       (maintainer).
+- [ ] Set repository variable `NPM_TRUSTED_PUBLISHING=true` after the trusted
+      publisher is configured (maintainer).
 - [ ] Unpublish the old unscoped `btp-health-check` (maintainer, before
       2026-12-01T11:24Z).
 

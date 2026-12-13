@@ -1,7 +1,7 @@
 {
   "name": "@sanjay-sde/btp-health-check",
   "version": "1.0.0",
-  "description": "All-in-one diagnostics for SAP BTP, CAP and Cloud Foundry: OData contract diff, destination checks, memory guard, environment drift, i18n checks and dev user switching",
+  "description": "All-in-one diagnostics for SAP BTP, CAP and Cloud Foundry: CAP best-practice audit, OData contract diff, destination checks, memory guard, environment drift, i18n checks and dev user switching",
   "type": "commonjs",
   "main": "dist/main.js",
   "types": "dist/main.d.ts",
@@ -72,7 +72,9 @@
     "prepublishOnly": "node scripts/check-publishable.mjs && npm run build && npm run verify"
   },
   "keywords": [
+    "audit",
     "audit-events",
+    "best-practices",
     "btp",
     "cap",
     "cds",
@@ -86,11 +88,13 @@
     "drift",
     "exit-137",
     "i18n",
+    "lighthouse",
     "memory",
     "odata",
     "out-of-memory",
     "principal-propagation",
     "sap",
+    "score",
     "troubleshooting",
     "xsuaa"
   ],

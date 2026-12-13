@@ -59,7 +59,8 @@ jobs:
     if: >-
       github.event_name != 'workflow_dispatch' &&
       needs.release-please.outputs.release_created != 'true' &&
-      needs.preflight.outputs.npm_package_exists == 'true'
+      needs.preflight.outputs.npm_package_exists == 'true' &&
+      vars.NPM_TRUSTED_PUBLISHING == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -96,7 +97,8 @@ jobs:
     if: >-
       always() &&
       needs.release-please.outputs.release_created == 'true' &&
-      (needs.canary.result == 'success' || needs.canary.result == 'skipped')
+      (needs.canary.result == 'success' || needs.canary.result == 'skipped') &&
+      vars.NPM_TRUSTED_PUBLISHING == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -147,7 +149,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' &&
       needs.preflight.outputs.publishable == 'true' &&
-      needs.preflight.outputs.npm_package_exists == 'true'
+      needs.preflight.outputs.npm_package_exists == 'true' &&
+      vars.NPM_TRUSTED_PUBLISHING == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

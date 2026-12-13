@@ -122,6 +122,33 @@ describe('CLI exit codes', () => {
     expect(llm.stdout).toContain('odata.property-removed');
   });
 
+  it('emits a scored audit envelope', () => {
+    const result = runCli(['audit', path.join(root, 'test', 'app'), '--format', 'json']);
+    const report = JSON.parse(result.stdout) as {
+      command: string;
+      data: { score: number; categories: unknown[] };
+    };
+
+    expect([0, 1]).toContain(result.status);
+    expect(report.command).toBe('audit');
+    expect(typeof report.data.score).toBe('number');
+    expect(report.data.categories.length).toBeGreaterThan(0);
+  });
+
+  it('fails the audit when the score is below --min-score', () => {
+    const result = runCli(['audit', path.join(root, 'test', 'app'), '--min-score', '100']);
+
+    expect(result.status).toBe(1);
+  });
+
+  it('rejects an invalid audit score or category', () => {
+    const score = runCli(['audit', path.join(root, 'test', 'app'), '--min-score', '101']);
+    const category = runCli(['audit', path.join(root, 'test', 'app'), '--category', 'nope']);
+
+    expect(score.status).toBe(2);
+    expect(category.status).toBe(2);
+  });
+
   it('warns when the deprecated --json alias is used', () => {
     const result = runCli(['users', '--project', root, '--json']);
 

@@ -98,6 +98,12 @@ for (const name of [
   'classifyLogs',
   'rankRootCauses',
   'fromCfAssessment',
+  'fromAuditReport',
+  'auditCapProject',
+  'resolveAuditCategories',
+  'renderAuditText',
+  'renderAuditMarkdown',
+  'renderAuditHtml',
   'renderSarif',
 ]) {
   if (!(name in api)) {

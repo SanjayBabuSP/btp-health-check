@@ -6,13 +6,14 @@
 [![node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
 
 > All-in-one diagnostics for SAP BTP, CAP and Cloud Foundry: OData contract diff,
-> destination checks, memory guard, environment drift, i18n checks and dev user
-> switching.
+> destination checks, memory guard, environment drift, i18n checks, CAP best-practice
+> audit and dev user switching.
 
 `btp-health-check` finds the errors that make a CAP app fail in QA or on BTP and
-explains what to change. It is one npm package with six focused tools, two
-read-only Cloud Foundry assessments (`app` and `space`), a CI-friendly CLI, a
-typed library API and an optional development-only CAP plugin.
+explains what to change. It is one npm package with a focused tool suite, two
+read-only Cloud Foundry assessments (`app` and `space`), a Lighthouse-style CAP
+audit, a CI-friendly CLI, a typed library API and an optional development-only CAP
+plugin.
 
 | Tool                   | What it answers                                                               |
 | ---------------------- | ----------------------------------------------------------------------------- |
@@ -24,6 +25,7 @@ typed library API and an optional development-only CAP plugin.
 | `cds-dev-users`        | How do I switch mocked CAP users without incognito windows?                   |
 | `app`                  | Is the deployed app healthy, sized, bound and configured for production?      |
 | `space`                | Which apps, services, routes and quotas need attention in this space?         |
+| `audit`                | How does the CAP project score against SAP Node.js best practices?            |
 
 Everything is read-only. Tokens, passwords, client secrets and certificate
 material are never written to disk, and reports redact them by default.
@@ -44,9 +46,10 @@ later is required; Node.js 20 reached end of life on 2026-04-30.
 
 ## CLI
 
-All tools are subcommands of `btp-health-check`. Each tool is also exposed under
-its own bin name after installation. `npx <alias>` resolves an npm _package_, not
-a bin inside another package, so use `npx -p @sanjay-sde/btp-health-check <alias>` or
+All commands are subcommands of `btp-health-check`. The six legacy tool names are
+also exposed under their own bin names after installation. `npx <alias>` resolves
+an npm _package_, not a bin inside another package, so use
+`npx -p @sanjay-sde/btp-health-check <alias>` or
 `npx btp-health-check <subcommand>` when the package is not installed locally.
 
 ```bash
@@ -57,6 +60,8 @@ npx btp-health-check drift dev.json qa.json --rules expected.json
 npx btp-health-check i18n . --langs de,fr --fail-on missing,duplicate
 npx btp-health-check users --project .
 npx btp-health-check scan . --metadata ./metadata.xml --baseline ./baseline.xml
+npx btp-health-check audit . --format html --output cap-audit.html
+npx btp-health-check audit . --min-score 90
 npx btp-health-check app my-app
 npx btp-health-check space --deep
 ```
@@ -86,8 +91,9 @@ check found a problem" from "the check could not run".
 ### Report envelope and formats
 
 Every report command accepts `--format text|json|markdown|sarif|llm`, and
-`--output <file>` writes the chosen format to disk. Text and Markdown keep the
-tool-specific layout. JSON is the versioned v1 envelope:
+`--output <file>` writes the chosen format to disk. `drift` and `audit` also
+accept `html`. Text and Markdown keep the tool-specific layout. JSON is the
+versioned v1 envelope:
 
 ```json
 {
@@ -128,6 +134,37 @@ tool-specific report object. The typed library functions (`assessApp`,
 `diagnoseDestination`, `checkI18n`, `diffModels`, `compareSnapshots`,
 `explainCfCrash`, `scanProject`) are unchanged; use the exported `from*`
 adapters to build the envelope in code.
+
+### CAP best-practices audit
+
+`audit` is a local, read-only scan of a CAP Node.js project against the
+[SAP CAP best practices](https://cap.cloud.sap/docs/node.js/best-practices). It
+works like Lighthouse: one command, a 0–100 score, category breakdowns, stable
+finding IDs, fixes, documentation links and a self-contained HTML report.
+
+```bash
+npx btp-health-check audit .
+npx btp-health-check audit . --format html --output cap-audit.html
+npx btp-health-check audit . --format json --min-score 90
+npx btp-health-check audit . --category dependencies,security --fail-on warn
+```
+
+| Category         | Weight | What it checks                                                                |
+| ---------------- | -----: | ----------------------------------------------------------------------------- |
+| Dependencies     |     20 | `@sap/cds` declaration, caret ranges, lockfile, CAP major and Node.js support |
+| Security         |     25 | Helmet, CSP, CSRF, CORS and authentication configuration                      |
+| Availability     |     15 | `/health` and optional readiness signals                                      |
+| Error handling   |     15 | crash-only behaviour, empty catches and preservation of error origins         |
+| Data correctness |     15 | `req.timestamp`, Decimal/Int64 arithmetic and custom `$count` support         |
+| Project hygiene  |     10 | private configuration, tests, CI and MTA deployment descriptor                |
+
+Each applicable check is scored as `pass=1`, `warn=0.5` or `fail=0`; `info` and
+`skip` findings do not affect the score. The overall score is the weighted
+average of the applicable categories. The scan is static: it makes no network
+calls, reads no credentials and writes nothing to the project. `--fail-on`
+defaults to `fail`; `--min-score` adds an explicit CI quality gate. The check
+catalog and scoring rules are in
+[`docs/05-reference/AUDIT.md`](docs/05-reference/AUDIT.md).
 
 ### OData contract diff
 
@@ -372,10 +409,12 @@ import {
   explainCfCrash,
   compareSnapshots,
   checkI18n,
+  auditCapProject,
   startMemoryGuard,
   listMockedUsers,
 } from '@sanjay-sde/btp-health-check';
 
+const audit = auditCapProject(process.cwd());
 const diff = diffMetadataXml(baselineXml, currentXml);
 const report = await diagnoseDestination('S4_BP', { userToken });
 const i18n = checkI18n({ root: process.cwd() });
@@ -395,6 +434,7 @@ The package root exposes all tools and types. CAP loads the plugin through
   bundles are redacted and scanned by a regression test for JWTs, PEM material,
   client secrets and credentials embedded in URLs.
 - Dev user switching fails closed outside mocked/basic development profiles.
+- `audit` reads local project files only; it does not call npm, the registry or BTP.
 - Probes are opt-in, read-only by default and can be disabled with `--offline`.
 - `app` and `space` summaries need SpaceAuditor; reading app env, the full
   process command, binding details, `cf record` and `destination --app` need
@@ -413,6 +453,7 @@ The package root exposes all tools and types. CAP loads the plugin through
 | Weekly space hygiene                                         | `btp-health-check space --format markdown`                                      |
 | Broken OData contract                                        | `btp-health-check odata old.xml new.xml --fail-on breaking`                     |
 | Missing translations                                         | `btp-health-check i18n . --langs de,fr`                                         |
+| Is the CAP project following best practices?                 | `btp-health-check audit . --min-score 90`                                       |
 
 Local project checks in `scan` cover `xs-security.json` scopes,
 `xs-app.json` route destinations/authentication/CSRF, MTA ↔ `cds.requires`

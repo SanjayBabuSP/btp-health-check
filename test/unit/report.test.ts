@@ -2,6 +2,7 @@ import Ajv2020 from 'ajv/dist/2020';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { auditCapProject } from '../../src/audit/scan';
 import { assessApp } from '../../src/cf/assess';
 import { createCfClient } from '../../src/cf/client';
 import { collectAppEvidence } from '../../src/cf/evidence';
@@ -14,6 +15,7 @@ import { scanProject } from '../../src/health/project';
 import { explainCfCrash, sampleMemory, analyzeMemorySample } from '../../src/memory/analyze';
 import { diffMetadataXml } from '../../src/odata/diff';
 import {
+  fromAuditReport,
   fromCfAssessment,
   fromDestinationReport,
   fromDiffReport,
@@ -143,7 +145,9 @@ describe('report envelope', () => {
     });
     const liveMemory = analyzeMemorySample(sample);
     const project = await scanProject(dir);
+    const audit = auditCapProject(path.join(__dirname, '..', 'app'));
     const reports: Report[] = [
+      fromAuditReport(audit),
       fromCfAssessment(cf),
       fromDestinationReport(destination),
       fromI18nReport(i18n),
@@ -157,6 +161,11 @@ describe('report envelope', () => {
     for (const report of reports) {
       assertValid(report);
     }
+
+    const auditEnvelope = fromAuditReport(audit);
+
+    expect(auditEnvelope.data?.score).toBe(audit.score);
+    expect(auditEnvelope.findings).toHaveLength(audit.findings.length);
   });
 
   it('fills evidence and next steps for CF checks', async () => {

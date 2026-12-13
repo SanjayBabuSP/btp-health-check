@@ -1,3 +1,5 @@
+import type { AuditFinding, AuditReport } from '../audit/types';
+import { CAP_BEST_PRACTICES_URL } from '../audit/types';
 import type { CfAssessmentReport, CfCheck } from '../cf/types';
 import type { DestinationCheck, DestinationReport } from '../destination/types';
 import type { DriftFinding, DriftReport } from '../drift/types';
@@ -13,6 +15,7 @@ import { packageVersion } from './version';
 const REPO = `https://github.com/SanjayBabuSP/${PLUGIN_NAME}`;
 const README_DOCS = `${REPO}#`;
 const CF_DOCS = `${REPO}/blob/main/docs/05-reference/CF_ASSESSMENT.md#`;
+const AUDIT_DOCS = `${REPO}/blob/main/docs/05-reference/AUDIT.md#`;
 
 /** Shared options for every adapter. */
 export interface AdapterOptions {
@@ -50,6 +53,40 @@ export function fromCfAssessment(
     data: report.details ?? {},
     warnings: options.warnings ?? report.target.warnings,
     durationMs: options.durationMs,
+  };
+}
+
+/** Converts a CAP best-practices audit into the envelope. */
+export function fromAuditReport(
+  report: AuditReport,
+  options: AdapterOptions = {}
+): Report<{
+  score: number;
+  categories: AuditReport['categories'];
+  project: AuditReport['project'];
+  source: string;
+}> {
+  const findings = report.findings.map(auditFinding);
+
+  return {
+    schemaVersion: 1,
+    tool: PLUGIN_NAME,
+    command: options.command ?? 'audit',
+    version: options.version ?? packageVersion(),
+    generatedAt: options.generatedAt ?? report.generatedAt,
+    target: options.target,
+    subject: options.subject ?? report.root,
+    status: report.status,
+    summary: summarize(findings),
+    findings,
+    data: {
+      score: report.score,
+      categories: report.categories,
+      project: report.project,
+      source: CAP_BEST_PRACTICES_URL,
+    },
+    warnings: options.warnings ?? report.warnings,
+    durationMs: options.durationMs ?? report.durationMs,
   };
 }
 
@@ -281,6 +318,25 @@ export function overallStatus(findings: ReportFinding[]): 'pass' | 'warn' | 'fai
   }
 
   return findings.some((finding) => finding.status === 'warn') ? 'warn' : 'pass';
+}
+
+function auditFinding(finding: AuditFinding): ReportFinding {
+  return {
+    id: finding.id,
+    title: finding.title,
+    status: finding.status,
+    cause: finding.cause,
+    fix: finding.fix,
+    docs: finding.docs ?? `${AUDIT_DOCS}${finding.id}`,
+    evidence: {
+      ...finding.evidence,
+      category: finding.category,
+      weight: finding.weight,
+    },
+    next: finding.next,
+    confidence: finding.confidence,
+    location: finding.location,
+  };
 }
 
 function cfFinding(check: CfCheck): ReportFinding {
