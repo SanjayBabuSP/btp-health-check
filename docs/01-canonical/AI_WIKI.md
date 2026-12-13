@@ -19,8 +19,11 @@ same change.
 ## 1. Purpose and scope
 
 `btp-health-check` is an all-in-one diagnostic package for SAP BTP, CAP and
-Cloud Foundry developers. It turns six recurring debugging jobs into one npm
-package with a CLI, a typed library and a development-only CAP plugin:
+Cloud Foundry developers. It is published on npm as
+`@sanjay-sde/btp-health-check`; the tool, CLI bins, report `tool` value, schema
+`const`, CDS config key and log namespace stay `btp-health-check`. It turns six
+recurring debugging jobs into one npm package with a CLI, a typed library and a
+development-only CAP plugin:
 
 | Tool                   | Family       | Responsibility                              |
 | ---------------------- | ------------ | ------------------------------------------- |
@@ -40,33 +43,33 @@ All tools are read-only and redact secrets by default.
 
 ## 2. Repository map
 
-| Path                    | Responsibility                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------- |
-| `cds-plugin.js`         | CAP auto-discovery entrypoint; loads `dist/cds-plugin.js`                       |
-| `src/cds-plugin.ts`     | CAP `bootstrap`/`served` wiring for dev users, health endpoint and memory guard |
-| `src/index.ts`          | Plugin-facing exports (installers, user helpers, health scan)                   |
-| `src/main.ts`           | Public API barrel for all six tools                                             |
-| `src/cli.ts`            | Commander CLI and per-tool bin aliases                                          |
-| `src/config.ts`         | `PluginConfig`, defaults, validation, environment overrides                     |
-| `src/meta.ts`           | Package name, config key, log namespace, default endpoint                       |
-| `src/types.ts`          | Shared CDS aliases and report/logger types                                      |
-| `src/utils.ts`          | Records, redaction, byte/percent formatting, path globs                         |
-| `src/odata/`            | EDMX parser, contract rules, renderers                                          |
-| `src/destination/`      | Binding sources, JWT decoding, knowledge base, check chain                      |
-| `src/memory/`           | cgroup detection, sampler, crash classification, CF analysis, renderer          |
-| `src/drift/`            | CF snapshots, v3 collector, comparator, renderers                               |
-| `src/cf/`               | Read-only v3 client, allow-list, preflight, evidence, assessment, record/replay |
-| `src/cf/inspect/`       | Read-only `cf` parity collectors, analyzers, inspector and text renderer        |
-| `src/cli/cf-inspect.ts` | Commander wiring for the `cf <command>` parity group                            |
-| `src/i18n/`             | Properties/CSV parsing, source scanning, checker, renderer                      |
-| `src/dev-users/`        | Mocked user model and Express middleware                                        |
-| `src/health/`           | Project scan and `/-/btp-health-check` endpoint                                 |
-| `src/report/`           | Versioned report envelope, adapters, JSON/SARIF/LLM renderers                   |
-| `schema/`               | Shipped JSON Schema for the report envelope                                     |
-| `test/unit/`            | Pure module tests and mocked CAP runtime                                        |
-| `test/integration/`     | Real in-process CAP server tests                                                |
-| `test/app/`             | Minimal CAP app with auth users, seed data and i18n bundles                     |
-| `scripts/`              | Packaging, verification and template initialization                             |
+| Path                    | Responsibility                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `cds-plugin.js`         | CAP auto-discovery entrypoint; loads `dist/cds-plugin.js`                        |
+| `src/cds-plugin.ts`     | CAP `bootstrap`/`served` wiring for dev users, health endpoint and memory guard  |
+| `src/index.ts`          | Plugin-facing exports (installers, user helpers, health scan)                    |
+| `src/main.ts`           | Public API barrel for all six tools                                              |
+| `src/cli.ts`            | Commander CLI and per-tool bin aliases                                           |
+| `src/config.ts`         | `PluginConfig`, defaults, validation, environment overrides                      |
+| `src/meta.ts`           | Tool name, config key, log namespace, default endpoint; npm name is package.json |
+| `src/types.ts`          | Shared CDS aliases and report/logger types                                       |
+| `src/utils.ts`          | Records, redaction, byte/percent formatting, path globs                          |
+| `src/odata/`            | EDMX parser, contract rules, renderers                                           |
+| `src/destination/`      | Binding sources, JWT decoding, knowledge base, check chain                       |
+| `src/memory/`           | cgroup detection, sampler, crash classification, CF analysis, renderer           |
+| `src/drift/`            | CF snapshots, v3 collector, comparator, renderers                                |
+| `src/cf/`               | Read-only v3 client, allow-list, preflight, evidence, assessment, record/replay  |
+| `src/cf/inspect/`       | Read-only `cf` parity collectors, analyzers, inspector and text renderer         |
+| `src/cli/cf-inspect.ts` | Commander wiring for the `cf <command>` parity group                             |
+| `src/i18n/`             | Properties/CSV parsing, source scanning, checker, renderer                       |
+| `src/dev-users/`        | Mocked user model and Express middleware                                         |
+| `src/health/`           | Project scan and `/-/btp-health-check` endpoint                                  |
+| `src/report/`           | Versioned report envelope, adapters, JSON/SARIF/LLM renderers                    |
+| `schema/`               | Shipped JSON Schema for the report envelope                                      |
+| `test/unit/`            | Pure module tests and mocked CAP runtime                                         |
+| `test/integration/`     | Real in-process CAP server tests                                                 |
+| `test/app/`             | Minimal CAP app with auth users, seed data and i18n bundles                      |
+| `scripts/`              | Packaging, verification and template initialization                              |
 
 ### Where do I change X
 
@@ -102,8 +105,8 @@ All tools are read-only and redact secrets by default.
 
 ### Three entrypoints, one code base
 
-1. **CAP plugin** — CAP resolves `btp-health-check/cds-plugin` from the `exports`
-   map, which loads the root `cds-plugin.js`, which requires
+1. **CAP plugin** — CAP resolves `@sanjay-sde/btp-health-check/cds-plugin` from
+   the `exports` map, which loads the root `cds-plugin.js`, which requires
    `dist/cds-plugin.js`. That file imports `@sap/cds` and registers
    `bootstrap` and `served` listeners.
 2. **CLI** — `dist/cli.js` is exposed under six bin names. Alias detection reads
@@ -290,6 +293,9 @@ loads destination/connectivity/XSUAA credentials from the deployed app through
   `module` and `moduleResolution` are `node16`; `package.json` stays
   `"type": "commonjs"`, so the emitted JavaScript is still CommonJS. This
   replaces the deprecated `moduleResolution: node` setting before TypeScript 7.
+- The npm package is scoped as `@sanjay-sde/btp-health-check`. Only the npm
+  name is scoped; the bins, report identity and CAP subpath keep the unscoped
+  `btp-health-check` name.
 - `main`/`types` point at `dist/main.js`/`dist/main.d.ts`.
 - `exports` exposes `.`, `./plugin`, `./cds-plugin`, `./cds-plugin.js`, `./cli`
   and `./package.json`. CAP auto-discovery needs `./cds-plugin`.
@@ -371,6 +377,22 @@ npm run check:package
 Are the Types Wrong.
 
 ## 9. Change ledger
+
+### 2026-11-29 — npm scope migration to `@sanjay-sde`
+
+- Renamed the npm package from `btp-health-check` to
+  `@sanjay-sde/btp-health-check` so it publishes under the `sanjay-sde` org.
+  The unscoped `btp-health-check` was only published to the personal account on
+  2026-11-28 and must be unpublished by the maintainer.
+- Kept every runtime identity unscoped: `PLUGIN_NAME`, bin names, report `tool`
+  value, schema `const`, `CONFIG_KEY`, `LOG_NAMESPACE` and the GitHub URLs built
+  from `PLUGIN_NAME`.
+- Updated the lockfile root name, README badges/install/import examples and the
+  API entrypoint paths. `docs/05-reference/RELEASE.md` now documents the scoped
+  trusted publisher (`npm trust github ... --allow-publish`) and the old-package
+  unpublish deadline.
+- Regression guard: existing unit and integration assertions on the unscoped
+  `tool` value are unchanged and still pass.
 
 ### 2026-11-29 — Phase 4: staging, tasks, CPU, local XS/MTA and readiness
 

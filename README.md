@@ -1,8 +1,8 @@
 # btp-health-check
 
 [![CI](https://github.com/SanjayBabuSP/btp-health-check/actions/workflows/ci.yml/badge.svg)](https://github.com/SanjayBabuSP/btp-health-check/actions/workflows/ci.yml)
-[![npm version](https://img.shields.io/npm/v/btp-health-check.svg)](https://www.npmjs.com/package/btp-health-check)
-[![license](https://img.shields.io/npm/l/btp-health-check.svg)](LICENSE)
+[![npm version](https://img.shields.io/npm/v/@sanjay-sde/btp-health-check.svg)](https://www.npmjs.com/package/@sanjay-sde/btp-health-check)
+[![license](https://img.shields.io/npm/l/@sanjay-sde/btp-health-check.svg)](LICENSE)
 [![node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](package.json)
 
 > All-in-one diagnostics for SAP BTP, CAP and Cloud Foundry: OData contract diff,
@@ -33,7 +33,7 @@ material are never written to disk, and reports redact them by default.
 ## Installation
 
 ```bash
-npm install --save-dev btp-health-check
+npm install --save-dev @sanjay-sde/btp-health-check
 # or run the CLI without installing
 npx btp-health-check --help
 ```
@@ -46,7 +46,7 @@ later is required; Node.js 20 reached end of life on 2026-04-30.
 
 All tools are subcommands of `btp-health-check`. Each tool is also exposed under
 its own bin name after installation. `npx <alias>` resolves an npm _package_, not
-a bin inside another package, so use `npx -p btp-health-check <alias>` or
+a bin inside another package, so use `npx -p @sanjay-sde/btp-health-check <alias>` or
 `npx btp-health-check <subcommand>` when the package is not installed locally.
 
 ```bash
@@ -64,8 +64,8 @@ npx btp-health-check space --deep
 When installed globally or locally, the short aliases work directly:
 
 ```bash
-npx -p btp-health-check odata-contract-diff old.xml new.xml
-npx -p btp-health-check cds-i18n-check . --langs de,fr
+npx -p @sanjay-sde/btp-health-check odata-contract-diff old.xml new.xml
+npx -p @sanjay-sde/btp-health-check cds-i18n-check . --langs de,fr
 ```
 
 The destination tool has no self-named alias; use
@@ -115,7 +115,7 @@ tool-specific layout. JSON is the versioned v1 envelope:
 }
 ```
 
-The schema is shipped as `btp-health-check/schema/report.v1.json` (draft
+The schema is shipped as `@sanjay-sde/btp-health-check/schema/report.v1.json` (draft
 2020-12). `--format sarif` produces SARIF 2.1.0 with file/line locations where
 the tool has them. `--format llm` produces compact Markdown for an AI chat with
 only failing and warning findings (cause, fix, evidence, next step, docs) and a
@@ -135,7 +135,7 @@ Compares two EDMX V2/V4 documents and classifies each change as `breaking`,
 `risky` or `compatible`.
 
 ```bash
-npx -p btp-health-check odata-contract-diff \
+npx -p @sanjay-sde/btp-health-check odata-contract-diff \
   https://qa.example.com/sap/opu/odata/sap/API_X/$metadata \
   ./baseline.xml \
   --format markdown --fail-on breaking
@@ -298,8 +298,8 @@ pipelines.
 ### i18n check
 
 ```bash
-npx -p btp-health-check cds-i18n-check . --langs de,fr --fail-on missing,duplicate
-npx -p btp-health-check cds-i18n-check . --format markdown --output i18n.md
+npx -p @sanjay-sde/btp-health-check cds-i18n-check . --langs de,fr --fail-on missing,duplicate
+npx -p @sanjay-sde/btp-health-check cds-i18n-check . --format markdown --output i18n.md
 ```
 
 Scans `.cds`, UI5 XML views and `manifest.json` for `{i18n>key}` usage, then
@@ -312,7 +312,7 @@ missing keys per language, unused keys, duplicates, extra keys and empty values.
 The CLI lists configured mocked users:
 
 ```bash
-npx -p btp-health-check cds-dev-users --project .
+npx -p @sanjay-sde/btp-health-check cds-dev-users --project .
 ```
 
 Inside a CAP server in a mocked development profile the plugin adds:
@@ -374,7 +374,7 @@ import {
   checkI18n,
   startMemoryGuard,
   listMockedUsers,
-} from 'btp-health-check';
+} from '@sanjay-sde/btp-health-check';
 
 const diff = diffMetadataXml(baselineXml, currentXml);
 const report = await diagnoseDestination('S4_BP', { userToken });
@@ -383,7 +383,7 @@ const guard = startMemoryGuard({ limitBytes: 512 * 1024 ** 2 });
 ```
 
 The package root exposes all tools and types. CAP loads the plugin through
-`btp-health-check/cds-plugin`; the root API does not import `@sap/cds`.
+`@sanjay-sde/btp-health-check/cds-plugin`; the root API does not import `@sap/cds`.
 
 ## Security
 

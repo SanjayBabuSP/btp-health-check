@@ -2,18 +2,20 @@
 
 - Status: current
 - Source: `src/main.ts`, `src/index.ts`, `src/config.ts`, `src/meta.ts`
+- npm package: `@sanjay-sde/btp-health-check`. The tool, CLI bins and report
+  `tool` field stay `btp-health-check`.
 
 ## Entrypoints
 
-| Entrypoint                               | Purpose                                                                                                              |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| package root                             | Programmatic API for all six tools                                                                                   |
-| `btp-health-check/plugin`                | Same API barrel                                                                                                      |
-| `btp-health-check/cds-plugin`            | CAP auto-discovery, loads root `cds-plugin.js`                                                                       |
-| `btp-health-check/cli`                   | Compiled CLI module                                                                                                  |
-| `btp-health-check/schema/report.v1.json` | JSON Schema (draft 2020-12) for the report envelope                                                                  |
-| `btp-health-check/package.json`          | Package metadata                                                                                                     |
-| bins                                     | `btp-health-check`, `odata-contract-diff`, `cds-i18n-check`, `cf-node-memory-guard`, `cf-env-drift`, `cds-dev-users` |
+| Entrypoint                                           | Purpose                                                                                                              |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| package root                                         | Programmatic API for all six tools                                                                                   |
+| `@sanjay-sde/btp-health-check/plugin`                | Same API barrel                                                                                                      |
+| `@sanjay-sde/btp-health-check/cds-plugin`            | CAP auto-discovery, loads root `cds-plugin.js`                                                                       |
+| `@sanjay-sde/btp-health-check/cli`                   | Compiled CLI module                                                                                                  |
+| `@sanjay-sde/btp-health-check/schema/report.v1.json` | JSON Schema (draft 2020-12) for the report envelope                                                                  |
+| `@sanjay-sde/btp-health-check/package.json`          | Package metadata                                                                                                     |
+| bins                                                 | `btp-health-check`, `odata-contract-diff`, `cds-i18n-check`, `cf-node-memory-guard`, `cf-env-drift`, `cds-dev-users` |
 
 ## OData contract diff
 

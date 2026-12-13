@@ -1,22 +1,68 @@
 # First npm release checklist
 
 - Status: ready for maintainer review
-- Target: `0.2.0` (release-please), Node.js `>=22`
+- Target: `1.0.0` (release-please), npm package
+  `@sanjay-sde/btp-health-check`, Node.js `>=22`
 
 ## npm bootstrap (required once)
 
-npm trusted publishing requires the package to exist before a trusted publisher
-can be configured. The canary job skips publishing until this bootstrap is done;
-the release job fails with an explicit instruction instead of a misleading 404.
+The npm package moved from the personal unscoped `btp-health-check` to the
+`sanjay-sde` organisation as `@sanjay-sde/btp-health-check`. Only the npm
+package name changed: the CLI bins, report `tool` field, report schema, CDS
+config key and log namespace stay `btp-health-check`.
 
-1. From a maintainer machine, run `npm login`.
-2. Publish the first version manually: `npm publish --access public`.
-3. On npmjs.com, open the package settings and add a GitHub Actions trusted
-   publisher for `SanjayBabuSP/btp-health-check`, workflow `release.yml`, with
-   direct `npm publish` allowed.
-4. Re-run the release workflow, or run **Actions → Release → Run workflow**
-   (manual dispatch) to publish the current version with OIDC and provenance.
-   The canary job stays skipped until the package exists.
+npm trusted publishing needs an existing package, so the scoped package needs a
+one-time bootstrap. The canary job skips publishing until the package exists;
+the release job fails with an explicit instruction instead of a misleading
+`ENEEDAUTH`/`404`.
+
+1. From a maintainer machine, run `npm login` and confirm the account can
+   publish to the `sanjay-sde` scope (`npm whoami`).
+2. Try to create the trusted publisher first; npm 12 does not check package
+   existence from the CLI:
+
+   ```bash
+   npm trust github @sanjay-sde/btp-health-check \
+     --file release.yml \
+     --repo SanjayBabuSP/btp-health-check \
+     --allow-publish
+   ```
+
+   All fields are case-sensitive; `--file` is the bare workflow filename, not a
+   path. `--allow-publish` is required because configurations created after
+   2026-09-03 default to stage publishing only. Leave `--environment` out
+   unless the workflow jobs add one. A new configuration must complete its
+   first successful publish within two days or it expires.
+
+3. If the registry rejects the trust call for an unpublished package, publish
+   the current version manually from the release commit, then run the trust
+   command again:
+
+   ```bash
+   npm publish --access public
+   npm trust github @sanjay-sde/btp-health-check \
+     --file release.yml \
+     --repo SanjayBabuSP/btp-health-check \
+     --allow-publish
+   ```
+
+   A manual publish consumes the current version, so validate OIDC with the
+   next release (or a pushed commit that runs the canary job), not by re-running
+   the same version.
+
+4. Remove the old unscoped package from the personal account. It was created on
+   2026-11-28T11:24Z, so a full unpublish is allowed until 2026-12-01T11:24Z:
+
+   ```bash
+   npm unpublish btp-health-check --force
+   npm view btp-health-check version   # expect E404
+   ```
+
+   Do this only after the scoped package is confirmed on npm.
+
+5. Re-run the release workflow, or run **Actions → Release → Run workflow**
+   (manual dispatch), to publish with OIDC and provenance. The canary job stays
+   skipped until the scoped package exists.
 
 The workflow intentionally does **not** set `registry-url` in
 `actions/setup-node`. That option writes a dummy `NODE_AUTH_TOKEN` into
@@ -48,10 +94,11 @@ publish jobs.
 - [x] Repository setting **Actions → General → Workflow permissions → Allow
       GitHub Actions to create and approve pull requests** is enabled, so
       release-please can open its PR.
-- [ ] Publish `0.2.0` with provenance through the existing release-please OIDC
-      workflow (maintainer). Use a `feat!:` commit for the Node.js `>=22`
-      engine change so release-please records the breaking change in the
-      generated CHANGELOG.
+- [ ] Publish `@sanjay-sde/btp-health-check` with provenance through the
+      existing release-please OIDC workflow after the scope migration
+      (maintainer).
+- [ ] Unpublish the old unscoped `btp-health-check` (maintainer, before
+      2026-12-01T11:24Z).
 
 ## Deferred
 
