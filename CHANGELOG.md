@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/SanjayBabuSP/btp-health-check/compare/v1.0.0...v1.1.0) (2026-12-13)
+
+
+### Features
+
+* **audit:** implement CAP best-practices audit with scoring and reporting ([3abda51](https://github.com/SanjayBabuSP/btp-health-check/commit/3abda51f24d1e6ae12461935d1647936039f08a3))
+
 ## [1.0.0](https://github.com/SanjayBabuSP/btp-health-check/compare/v0.3.1...v1.0.0) (2026-11-29)
 
 
